@@ -953,7 +953,30 @@ if (params.get('r')) {
 } else route();
 
 startCloud();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(()=>{});
+
+// ---------- Getting updates ----------
+// Each time the app opens or comes back to the front, it asks GitHub for version.txt.
+// If the number changed, it reloads to pick up the new version, but never in the middle
+// of cooking or adding a recipe; it waits until she's back on the home screen.
+let updateWaiting = false;
+const onHome = () => { const h = location.hash; return h === '' || h === '#home' || h.startsWith('#cat-'); };
+async function checkForUpdate(){
+  if (!navigator.onLine) return;
+  try {
+    const v = (await (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim();
+    if (!v || v.length > 40) return;
+    let seen = null; try { seen = localStorage.getItem('karens-cookbook-version'); } catch(e) {}
+    if (seen === v) return;
+    try { localStorage.setItem('karens-cookbook-version', v); } catch(e) { return; }   // can't remember it: don't risk a reload loop
+    if (seen === null) return;          // first time: this copy is already current
+    navigator.serviceWorker?.getRegistration().then(r => r && r.update()).catch(() => {});
+    if (onHome() && !document.querySelector('.modal')) location.reload(); else updateWaiting = true;
+  } catch(e) {}
+}
+window.addEventListener('hashchange', () => { if (updateWaiting && onHome()) location.reload(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+checkForUpdate();
 }
 </script>
 </body>

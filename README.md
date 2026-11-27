@@ -42,5 +42,6 @@ r.jina.ai as a plain-text fallback) and pulls the ingredients and steps out.
 
 ## Files
 - `index.html` – the whole app (screens, recipe reader, timer)
-- `sw.js` – offline support. **Bump `VERSION` when you change `index.html`.**
+- `sw.js` – offline support
+- `version.txt` – **bump this number with every change**; the app checks it each time it opens and reloads itself when it changes
 - `manifest.json`, `*.png` – home-screen name and icon
