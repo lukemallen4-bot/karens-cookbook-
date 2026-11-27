@@ -48,7 +48,7 @@ main{padding-top:20px}
 .hint{color:var(--soft);font-size:18px}
 .box{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:18px;margin-bottom:16px}
 .howto{margin:0 0 18px;padding-left:28px}.howto li{margin-bottom:6px}
-input[type=url],textarea,input[type=text]{width:100%;font-size:20px;padding:16px;border:2px solid #cbbcb4;border-radius:14px;background:#fff;margin-bottom:14px}
+input[type=url],textarea,input[type=text],input[type=email],input[type=password]{width:100%;font-size:20px;padding:16px;border:2px solid #cbbcb4;border-radius:14px;background:#fff;margin-bottom:14px}
 textarea{min-height:180px}
 input:focus,textarea:focus,button:focus-visible{outline:4px solid #f2a48f;outline-offset:2px}
 label{display:block;font-weight:700;margin-bottom:6px}
@@ -680,40 +680,72 @@ function wireCloudBox(){
 function signInScreen(){
   setHeader('Sign in', 'home');
   if (!sb) { app.innerHTML = '<p>Signing in isn’t available right now. Check your internet and try again.</p>'; return; }
-  const codeStep = !!signEmail;
-  app.innerHTML = codeStep ? `
-      <p>We emailed a code to <b>${esc(signEmail)}</b>. Open your email, find the code, and type it here.</p>
-      <label for="code">Code from the email</label>
-      <input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456" style="font-size:30px;letter-spacing:6px;text-align:center">
-      <div id="status"></div>
-      <button class="big" id="verifyBtn">${ICON.check} Sign in</button>
-      <button class="big light" id="restartBtn">Use a different email</button>`
-    : `
-      <p>Type your email address. We’ll send you a code – no password to remember.</p>
+  app.innerHTML = `
+    <p>Sign in to keep your recipes safe and use them on other phones and tablets.</p>
+    <form id="signForm">
       <label for="email">Your email</label>
-      <input type="email" id="email" autocomplete="email" autocapitalize="off" placeholder="you@example.com">
+      <input type="email" id="email" autocomplete="username" autocapitalize="off" placeholder="you@example.com" value="${esc(signEmail)}">
+      <label for="pw">Password</label>
+      <input type="password" id="pw" autocomplete="current-password" placeholder="At least 6 letters or numbers">
+      <label class="check" style="border:0;font-size:19px;padding-top:0"><input type="checkbox" id="showPw"><span>Show my password</span></label>
       <div id="status"></div>
-      <button class="big" id="sendBtn">Send me a code</button>`;
+      <button class="big" id="signBtn" type="submit">${ICON.check} Sign in</button>
+    </form>
+    <button class="big light" id="newBtn">I’m new – make my account</button>
+    <p style="text-align:center"><button class="danger" id="forgotBtn">I forgot my password</button></p>`;
   const st = $('#status');
-  const fail = msg => { st.className = 'status bad'; st.textContent = msg; };
-  $('#sendBtn') && ($('#sendBtn').onclick = async () => {
+  const say = (kind, msg) => { st.className = 'status ' + kind; if (kind === 'wait') st.innerHTML = '<span class="spinner"></span>' + esc(msg); else st.textContent = msg; };
+  const vals = () => ({ email: $('#email').value.trim(), password: $('#pw').value });
+  const okEmail = e => /^\S+@\S+\.\S+$/.test(e);
+  const done = s => { session = s; signEmail = ''; toast('You’re signed in!'); go('home'); sync(); };
+  $('#showPw').onchange = e => { $('#pw').type = e.target.checked ? 'text' : 'password'; };
+  $('#signForm').onsubmit = async e => {
+    e.preventDefault();
+    const v = vals();
+    if (!okEmail(v.email)) return say('bad', 'Please check the email address.');
+    if (!v.password) return say('bad', 'Please type your password.');
+    say('wait', 'Signing in…');
+    const { data, error } = await sb.auth.signInWithPassword(v);
+    if (error || !data.session) return say('bad', 'That email and password didn’t match. Check them and try again. New here? Tap “I’m new” below.');
+    done(data.session);
+  };
+  $('#newBtn').onclick = async () => {
+    const v = vals();
+    if (!okEmail(v.email)) return say('bad', 'Type your email address above first.');
+    if (v.password.length < 6) return say('bad', 'Pick a password above with at least 6 letters or numbers.');
+    say('wait', 'Making your account…');
+    const { data, error } = await sb.auth.signUp(v);
+    if (error) return say('bad', /registered|exists/i.test(error.message) ? 'You already have an account. Tap “Sign in” instead.' : 'Sorry, that didn’t work. Please try again in a minute.');
+    if (data.session) return done(data.session);
+    say('good', 'Almost done! Check your email and tap the link inside, then come back here and tap “Sign in”.');
+  };
+  $('#forgotBtn').onclick = async () => {
     const email = $('#email').value.trim();
-    if (!/^\S+@\S+\.\S+$/.test(email)) return fail('Please check the email address.');
-    $('#sendBtn').disabled = true; st.className = 'status wait'; st.innerHTML = '<span class="spinner"></span>Sending…';
-    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-    if (error) { $('#sendBtn').disabled = false; return fail('Sorry, the code couldn’t be sent. Wait a minute and try again.'); }
-    signEmail = email; signInScreen();
-  });
-  $('#restartBtn') && ($('#restartBtn').onclick = () => { signEmail = ''; signInScreen(); });
-  $('#verifyBtn') && ($('#verifyBtn').onclick = async () => {
-    const token = $('#code').value.replace(/\D/g, '');
-    if (token.length < 6) return fail('The code is 6 numbers. Please check your email.');
-    $('#verifyBtn').disabled = true; st.className = 'status wait'; st.innerHTML = '<span class="spinner"></span>Signing in…';
-    const { data, error } = await sb.auth.verifyOtp({ email: signEmail, token, type: 'email' });
-    if (error || !data.session) { $('#verifyBtn').disabled = false; return fail('That code didn’t work. Check it and try again, or tap “Use a different email” to get a new one.'); }
-    session = data.session; signEmail = '';
-    toast('You’re signed in!'); go('home'); await sync();
-  });
+    if (!okEmail(email)) return say('bad', 'Type your email address above, then tap “I forgot my password” again.');
+    say('wait', 'Sending…');
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    signEmail = email;
+    if (error) return say('bad', 'Sorry, that didn’t work. Please try again in a few minutes.');
+    say('good', 'We emailed you a link. Tap it to pick a new password, then come back here and sign in.');
+  };
+}
+// Opened from the "reset your password" email
+function newPasswordScreen(){
+  setHeader('New password', null);
+  app.innerHTML = `
+    <p>Type a new password for your cookbook.</p>
+    <label for="pw">New password</label>
+    <input type="text" id="pw" autocomplete="new-password" placeholder="At least 6 letters or numbers">
+    <div id="status"></div>
+    <button class="big" id="setBtn">${ICON.check} Save my new password</button>`;
+  $('#setBtn').onclick = async () => {
+    const pw = $('#pw').value, st = $('#status');
+    if (pw.length < 6) { st.className = 'status bad'; st.textContent = 'Please use at least 6 letters or numbers.'; return; }
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error) { st.className = 'status bad'; st.textContent = 'Sorry, that didn’t work. Ask for a new email and try again.'; return; }
+    app.innerHTML = '<div class="status good">Your password is changed! You can close this and open your Cookbook app to sign in.</div><button class="big" id="hb">Go to my recipes</button>';
+    $('#hb').onclick = () => go('home');
+  };
 }
 
 function syncSoon(){ clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
@@ -773,8 +805,10 @@ function startCloud(){
   sc.onload = async () => {
     try {
       sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+      let recovering = /type=recovery/.test(location.hash);
+      sb.auth.onAuthStateChange((ev, s) => { session = s; if (ev === 'PASSWORD_RECOVERY') { recovering = true; setTimeout(newPasswordScreen, 0); } });
       session = (await sb.auth.getSession()).data.session;
-      sb.auth.onAuthStateChange((_e, s) => { session = s; });
+      if (recovering) { newPasswordScreen(); return; }
       if (location.hash === '' || location.hash === '#home') homeScreen();
       if (location.hash === '#signin') signInScreen();
       sync();

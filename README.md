@@ -22,11 +22,13 @@ makes a shopping list, and walks you through cooking one big step at a time.
    Always open it from that icon (recipes are saved inside the icon's app, not in Safari).
 
 ## Sign-in and sync (optional)
-Karen signs in with her email and a 6-digit code (no password), and recipes sync to every device.
+Karen signs in with her email and a password (the iPhone can save it), and recipes sync to every device.
 Uses a free [Supabase](https://supabase.com) project:
 1. Create a project, then **SQL Editor → New query** → paste `supabase-setup.sql` → **Run**.
-2. **Authentication → Emails → Templates → Magic Link**: put `{{ .Token }}` in the email body so it sends a code.
-3. **Project Settings → API**: copy the Project URL and the anon/publishable key into
+2. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email" (so she can sign in right away).
+3. **Authentication → URL Configuration**: set Site URL to `https://lukemallen4-bot.github.io/karens-cookbook-/`
+   (used by the "I forgot my password" email).
+4. **Project Settings → API Keys**: copy the Project URL and the anon/publishable key into
    `SUPABASE_URL` and `SUPABASE_KEY` near the bottom of `index.html`. (That key is meant to be public;
    Row Level Security keeps each person's recipes private.)
 

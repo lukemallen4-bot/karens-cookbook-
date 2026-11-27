@@ -1,6 +1,6 @@
 // Keeps the app working without internet (saved recipes, shopping lists, cooking).
 // Bump VERSION whenever you change index.html so phones pick up the new copy.
-const VERSION = 'kc-v4';
+const VERSION = 'kc-v5';
 const SHELL = ['./', './index.html', './manifest.json', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
