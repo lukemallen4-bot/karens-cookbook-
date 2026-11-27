@@ -134,7 +134,24 @@ function toast(msg){
 const KEY = 'karens-cookbook-recipes';
 let recipes = [];
 try { recipes = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(e) { recipes = []; }
-function save(){ try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch(e) { toast('Could not save. The phone may be full.'); } }
+// Every save notes which recipes changed (and which were removed) so the online copy can catch up.
+const DEL_KEY = 'karens-cookbook-removed';
+let removedIds = [];
+try { removedIds = JSON.parse(localStorage.getItem(DEL_KEY) || '[]'); } catch(e) {}
+const snapOf = r => JSON.stringify(Object.assign({}, r, { updated: 0 }));
+let snap = {};
+recipes.forEach(r => { r.updated = r.updated || r.added || 1; snap[r.id] = snapOf(r); });
+function store(){
+  try { localStorage.setItem(KEY, JSON.stringify(recipes)); localStorage.setItem(DEL_KEY, JSON.stringify(removedIds)); }
+  catch(e) { toast('Could not save. The phone may be full.'); }
+}
+function save(){
+  const now = Date.now(), ids = new Set(recipes.map(r => r.id));
+  for (const r of recipes) { const s = snapOf(r); if (snap[r.id] !== s) { r.updated = now; snap[r.id] = s; } }
+  for (const id of Object.keys(snap)) if (!ids.has(id)) { removedIds.push({ id, updated: now }); delete snap[id]; }
+  store();
+  if (typeof syncSoon === 'function') syncSoon();
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 const find = id => recipes.find(r => r.id === id);
 
@@ -340,7 +357,9 @@ function homeScreen(){
         ${removing ? `<button class="rm" data-id="${esc(r.id)}">Remove</button>` : ''}
       </div>`).join('')}</div>
       ${removing ? '' : '<p style="text-align:center"><button class="danger" id="rmMode">Remove recipes</button></p>'}`
-    : `<div class="empty"><p><b>No recipes yet.</b></p><p>Tap the red button above to save your first one.</p></div>`}`;
+    : `<div class="empty"><p><b>No recipes yet.</b></p><p>Tap the red button above to save your first one.</p></div>`}
+    ${removing ? '' : cloudBoxHtml()}`;
+  wireCloudBox();
   $('#addBtn') && ($('#addBtn').onclick = () => go('add'));
   $('#doneBtn') && ($('#doneBtn').onclick = () => { removing = false; homeScreen(); });
   $('#rmMode') && ($('#rmMode').onclick = () => { removing = true; homeScreen(); window.scrollTo(0, 0); });
@@ -634,6 +653,138 @@ function cookScreen(r, step){
   window.scrollTo(0, 0);
 }
 
+// ---------- Signing in, so recipes follow Karen to any phone or tablet ----------
+// Fill these two in from Supabase (Project Settings -> API). Leave blank to hide signing in.
+const SUPABASE_URL = '';
+const SUPABASE_KEY = '';
+
+let sb = null, session = null, syncing = false, again = false, syncTimer = null, syncState = '';
+let signEmail = '';
+function cloudBoxHtml(){
+  if (!SUPABASE_URL) return '';
+  if (!sb) return '';
+  if (!session) return `<div class="box" style="margin-top:22px"><h2>Use your recipes on other devices</h2>
+      <p class="hint">Sign in with your email and your recipes are kept safe online and show up on any phone or tablet you sign in on.</p>
+      <button class="big light" id="signInBtn" style="margin:0">Sign in</button></div>`;
+  return `<p class="hint" style="text-align:center;margin-top:22px">Signed in as <b>${esc(session.user.email)}</b><br>
+      <span id="syncNote">${syncState === 'offline' ? 'Will back up when you’re online.' : 'Your recipes are backed up.'}</span><br>
+      <button class="danger" id="signOutBtn">Sign out</button></p>`;
+}
+function wireCloudBox(){
+  $('#signInBtn') && ($('#signInBtn').onclick = () => go('signin'));
+  $('#signOutBtn') && ($('#signOutBtn').onclick = () => confirmBox('Sign out? Your recipes stay on this phone.', 'Yes, sign out', async () => {
+    try { await sb.auth.signOut(); } catch(e) {}
+    session = null; homeScreen();
+  }));
+}
+function signInScreen(){
+  setHeader('Sign in', 'home');
+  if (!sb) { app.innerHTML = '<p>Signing in isn’t available right now. Check your internet and try again.</p>'; return; }
+  const codeStep = !!signEmail;
+  app.innerHTML = codeStep ? `
+      <p>We emailed a code to <b>${esc(signEmail)}</b>. Open your email, find the code, and type it here.</p>
+      <label for="code">Code from the email</label>
+      <input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456" style="font-size:30px;letter-spacing:6px;text-align:center">
+      <div id="status"></div>
+      <button class="big" id="verifyBtn">${ICON.check} Sign in</button>
+      <button class="big light" id="restartBtn">Use a different email</button>`
+    : `
+      <p>Type your email address. We’ll send you a code – no password to remember.</p>
+      <label for="email">Your email</label>
+      <input type="email" id="email" autocomplete="email" autocapitalize="off" placeholder="you@example.com">
+      <div id="status"></div>
+      <button class="big" id="sendBtn">Send me a code</button>`;
+  const st = $('#status');
+  const fail = msg => { st.className = 'status bad'; st.textContent = msg; };
+  $('#sendBtn') && ($('#sendBtn').onclick = async () => {
+    const email = $('#email').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return fail('Please check the email address.');
+    $('#sendBtn').disabled = true; st.className = 'status wait'; st.innerHTML = '<span class="spinner"></span>Sending…';
+    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+    if (error) { $('#sendBtn').disabled = false; return fail('Sorry, the code couldn’t be sent. Wait a minute and try again.'); }
+    signEmail = email; signInScreen();
+  });
+  $('#restartBtn') && ($('#restartBtn').onclick = () => { signEmail = ''; signInScreen(); });
+  $('#verifyBtn') && ($('#verifyBtn').onclick = async () => {
+    const token = $('#code').value.replace(/\D/g, '');
+    if (token.length < 6) return fail('The code is 6 numbers. Please check your email.');
+    $('#verifyBtn').disabled = true; st.className = 'status wait'; st.innerHTML = '<span class="spinner"></span>Signing in…';
+    const { data, error } = await sb.auth.verifyOtp({ email: signEmail, token, type: 'email' });
+    if (error || !data.session) { $('#verifyBtn').disabled = false; return fail('That code didn’t work. Check it and try again, or tap “Use a different email” to get a new one.'); }
+    session = data.session; signEmail = '';
+    toast('You’re signed in!'); go('home'); await sync();
+  });
+}
+
+function syncSoon(){ clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
+async function sync(){
+  if (!sb || !session) return;
+  if (syncing) { again = true; return; }
+  syncing = true;
+  try {
+    const uid = session.user.id;
+    const { data: rows, error } = await sb.from('recipes').select('local_id,data,deleted,updated_ms');
+    if (error) throw error;
+    const remote = new Map(rows.map(x => [x.local_id, x]));
+    let changed = false;
+    // 1. Bring down anything newer from other devices
+    for (const row of rows) {
+      const local = find(row.local_id);
+      const gone = removedIds.find(t => t.id === row.local_id);
+      if (row.deleted) {
+        if (local && (local.updated || 0) <= row.updated_ms) { recipes = recipes.filter(x => x !== local); delete snap[local.id]; changed = true; }
+        continue;
+      }
+      if (gone && gone.updated >= row.updated_ms) continue;
+      if (!local || (local.updated || 0) < row.updated_ms) {
+        const r = Object.assign({}, row.data, { id: row.local_id, updated: row.updated_ms });
+        if (local) Object.assign(local, r); else recipes.push(r);
+        snap[r.id] = snapOf(r); changed = true;
+        removedIds = removedIds.filter(t => t.id !== r.id);
+      }
+    }
+    // 2. Send up anything newer on this device
+    const up = [];
+    for (const r of recipes) {
+      const x = remote.get(r.id);
+      if (!x || x.updated_ms < (r.updated || 0)) up.push({ user_id: uid, local_id: r.id, data: r, deleted: false, updated_ms: r.updated || Date.now() });
+    }
+    for (const t of removedIds) {
+      const x = remote.get(t.id);
+      if (x && !x.deleted && x.updated_ms <= t.updated) up.push({ user_id: uid, local_id: t.id, data: {}, deleted: true, updated_ms: t.updated });
+    }
+    if (up.length) { const { error: e2 } = await sb.from('recipes').upsert(up, { onConflict: 'user_id,local_id' }); if (e2) throw e2; }
+    removedIds = [];
+    store();
+    syncState = 'ok';
+    if (changed && (location.hash === '' || location.hash === '#home')) homeScreen();
+  } catch(e) {
+    syncState = 'offline';
+  } finally {
+    syncing = false;
+    const n = $('#syncNote'); if (n) n.textContent = syncState === 'offline' ? 'Will back up when you’re online.' : 'Your recipes are backed up.';
+    if (again) { again = false; syncSoon(); }
+  }
+}
+function startCloud(){
+  if (!SUPABASE_URL || !SUPABASE_KEY) return;
+  const sc = document.createElement('script');
+  sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
+  sc.onload = async () => {
+    try {
+      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+      session = (await sb.auth.getSession()).data.session;
+      sb.auth.onAuthStateChange((_e, s) => { session = s; });
+      if (location.hash === '' || location.hash === '#home') homeScreen();
+      if (location.hash === '#signin') signInScreen();
+      sync();
+    } catch(e) { sb = null; }
+  };
+  document.head.appendChild(sc);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+  window.addEventListener('online', () => sync());
+}
+
 // ---------- Small pop-up for "are you sure?" ----------
 function confirmBox(msg, yes, onYes){
   const root = $('#modalRoot');
@@ -652,6 +803,7 @@ function route(){
   if (h === 'add') return addScreen();
   if (h === 'manual') return manualScreen();
   if (h === 'shared') return sharedScreen();
+  if (h === 'signin') return signInScreen();
   if ((m = /^edit-(\d+)$/.exec(h)) && find(m[1])) return manualScreen(find(m[1]));
   if ((m = /^r-(\d+)$/.exec(h)) && find(m[1])) return recipeScreen(find(m[1]));
   if ((m = /^list-(\d+)$/.exec(h)) && find(m[1])) return listScreen(find(m[1]));
@@ -675,6 +827,7 @@ if (params.get('r')) {
   addScreen(shared);
 } else route();
 
+startCloud();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
