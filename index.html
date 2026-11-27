@@ -91,6 +91,19 @@ ul.plain,ol.plain{padding-left:26px;margin:0 0 18px}ul.plain li,ol.plain li{marg
 .note{color:var(--soft);font-size:.82em}
 .check input:checked+span .note{color:#9b8f89}
 li.glabel{list-style:none;margin-left:-26px;font-weight:700;color:var(--red-dark);margin-top:12px}
+.folders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:4px 0 22px}
+.folder{display:flex;align-items:center;gap:10px;min-height:64px;padding:10px 12px;border-radius:16px;border:2px solid var(--line);background:#fff;font-weight:700;font-size:20px;text-align:left;cursor:pointer}
+.folder svg{width:28px;height:28px;flex:none;color:var(--red)}
+.folder span{flex:1;line-height:1.15}
+.folder em{display:block;font-style:normal;font-weight:400;font-size:15px;color:var(--soft);margin-top:2px}
+.folder.wide{grid-column:1/-1}
+.folder.on{background:var(--red);border-color:var(--red);color:#fff}
+.folder.on svg{color:#fff}.folder.on em{color:rgba(255,255,255,.9)}
+.folderline{display:flex;align-items:center;gap:10px;margin:-6px 0 18px;font-size:19px;flex-wrap:wrap}
+.folderline svg{width:26px;height:26px;color:var(--red);flex:none}
+.folderline span{flex:1}
+.folderline button{border:2px solid var(--line);background:var(--card);border-radius:12px;padding:8px 14px;min-height:48px;font-weight:700;cursor:pointer}
+.modal .big svg{color:inherit}
 .cardrow{display:flex;gap:10px;align-items:stretch}
 .cardrow .card{flex:1}
 .rm{flex:none;border:0;border-radius:18px;background:var(--red);color:#fff;font-weight:700;padding:0 16px;font-size:19px;cursor:pointer}
@@ -150,7 +163,7 @@ function save(){
   for (const r of recipes) { const s = snapOf(r); if (snap[r.id] !== s) { r.updated = now; snap[r.id] = s; } }
   for (const id of Object.keys(snap)) if (!ids.has(id)) { removedIds.push({ id, updated: now }); delete snap[id]; }
   store();
-  if (typeof syncSoon === 'function') syncSoon();
+  setTimeout(() => syncSoon(), 0);   // after the page has finished starting up
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 const find = id => recipes.find(r => r.id === id);
@@ -283,7 +296,7 @@ function fromHtml(html, url){
     const r = findRecipeJson(data);
     if (r && r.recipeIngredient) {
       const yieldRaw = [].concat(r.recipeYield || [])[0];
-      return tidyRecipe({
+      const out = tidyRecipe({
         title: decode(r.name) || 'My recipe',
         image: pickImage(r.image),
         serves: yieldRaw ? decode(yieldRaw) : '',
@@ -292,6 +305,8 @@ function fromHtml(html, url){
         steps: flattenSteps(r.recipeInstructions),
         url
       });
+      out.cat = guessFolder(out, [].concat(r.recipeCategory || [], r.keywords || []).join(' '));
+      return out;
     }
   }
   const title = decode(doc.querySelector('meta[property="og:title"]')?.content || doc.title);
@@ -313,9 +328,44 @@ async function readRecipe(url){
   return null;
 }
 
+// ---------- Folders ----------
+const sv = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const FOLDERS = [
+  { id:'breakfast', name:'Breakfast', icon: sv('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/>'),
+    words: /\b(breakfast|brunch|pancakes?|waffles?|omel[e]?t(te)?s?|french toast|muffins?|granola|oatmeal|oats|benedict|frittata|quiche|scones?|hash ?browns?|bacon and eggs|scrambled|crepes?|cinnamon rolls?|biscuits and gravy)\b/ },
+  { id:'lunch', name:'Lunch', icon: sv('<path d="M4 10c0-3 3.6-5 8-5s8 2 8 5z"/><path d="M4 14h16M5 18h14"/>'),
+    words: /\b(lunch|sandwich(es)?|wraps?|salads?|soups?|burgers?|melts?|panini|quesadillas?|sliders?|hoagies?|subs?|grilled cheese|blt)\b/ },
+  { id:'dinner', name:'Dinner', icon: sv('<circle cx="12" cy="13" r="7"/><circle cx="12" cy="13" r="3.5"/><path d="M3 4v5M3 9v11M21 4c-1.5 1-2 3-2 5s1 2 2 2v9"/>'),
+    words: /\b(dinner|supper|main( dish| course)?|entr[eé]es?|casseroles?|roast|chicken|beef|pork|steak|pasta|spaghetti|lasagna|meatloaf|meatballs|chili|stew|salmon|shrimp|fish|tacos?|enchiladas?|pot pie|curry|stir[- ]fry|ribs|turkey|ham)\b/ },
+  { id:'dessert', name:'Dessert', icon: sv('<path d="M6 11h12l-1.5 9h-9z"/><path d="M6 11a6 4.5 0 0 1 12 0"/><path d="M12 4v2.5"/>'),
+    words: /\b(desserts?|pies?|cakes?|cookies?|brownies?|bars|pudding|cheesecakes?|cobbler|crisp|crumble|fudge|candy|ice cream|cupcakes?|tarts?|frosting|sweets?|truffles?|donuts?|doughnuts?|banana bread|sundaes?|trifle|whoopie)\b/ },
+  { id:'drinks', name:'Drinks', icon: sv('<path d="M6 4h12l-1.5 16h-9z"/><path d="M6.5 9h11"/>'),
+    words: /\b(drinks?|cocktails?|smoothies?|lemonade|punch|iced tea|tea|coffee|lattes?|margaritas?|sangria|milkshakes?|shakes?|mocktails?|beverages?|cider|hot chocolate|cocoa|eggnog|spritz(er)?|mimosas?)\b/ },
+  { id:'pots', name:'Crockpot & Instant Pot', icon: sv('<path d="M4 10h16v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path d="M5 10a7 4 0 0 1 14 0"/><circle cx="12" cy="15" r="1.6"/><path d="M2 12h2M20 12h2"/>'),
+    words: /\b(crock[- ]?pots?|slow[- ]cook(er|ed)?|instant[- ]?pots?|insta[- ]?pots?|pressure[- ]cook(er|ed)?|multi[- ]?cooker)\b/ }
+];
+const folderOf = id => FOLDERS.find(f => f.id === id);
+// Best guess from the website's own category first, then from the recipe name.
+// Drinks and desserts are checked first so "Chocolate Chicken Cake" lands in Dessert, not Dinner.
+function guessFolder(r, siteCategory){
+  // Crockpot / Instant Pot wins if it's mentioned anywhere, even only in the steps
+  const pots = folderOf('pots');
+  if (pots.words.test([siteCategory, r.title, ...(r.steps || []).slice(0, 4)].join(' ').toLowerCase())) return 'pots';
+  const order = ['drinks','dessert','breakfast','lunch','dinner'].map(folderOf);
+  for (const text of [String(siteCategory || ''), String(r.title || '')]) {
+    const t = text.toLowerCase();
+    if (!t) continue;
+    const hit = order.find(f => f.words.test(t));
+    if (hit) return hit.id;
+  }
+  return '';
+}
+
 // Fix up recipes that were saved by the first version of the app
 let fixed = false;
 for (const r of recipes) if (!r.v) { tidyRecipe(r); r.title = cleanText(r.title) || 'My recipe'; r.have = []; r.v = 2; fixed = true; }
+for (const r of recipes) if (r.cat === undefined) { r.cat = guessFolder(r); fixed = true; }
+for (const r of recipes) if (!r.potsChecked) { r.potsChecked = 1; if (guessFolder(r) === 'pots') r.cat = 'pots'; fixed = true; }
 if (fixed) save();
 
 // Splits "1 1/4 cups powdered sugar, sifted" into amount / item / note so the list is easy to scan
@@ -339,30 +389,51 @@ function setHeader(title, backTo){
 }
 
 let removing = false;
+let listHash = 'home';   // which folder to go back to from a recipe
 function homeScreen(){
+  const h = location.hash.slice(1);
+  let cat = h.startsWith('cat-') ? h.slice(4) : 'all';
+  if (cat !== 'all' && cat !== 'none' && !folderOf(cat)) cat = 'all';
+  if (cat === 'none' && !recipes.some(r => !folderOf(r.cat))) cat = 'all';   // nothing left to sort
+  listHash = cat === 'all' ? 'home' : 'cat-' + cat;
+  const folder = folderOf(cat);
   setHeader("Karen's Cookbook", null);
-  const list = [...recipes].sort((a,b) => (b.added||0) - (a.added||0));
+  const all = [...recipes].sort((a,b) => (b.added||0) - (a.added||0));
+  const unsorted = all.filter(r => !folderOf(r.cat)).length;
+  const list = cat === 'all' ? all : cat === 'none' ? all.filter(r => !folderOf(r.cat)) : all.filter(r => r.cat === cat);
   if (!list.length) removing = false;
+  const tiles = [{ id:'all', name:'All recipes', icon: ICON.pot, count: all.length },
+    ...FOLDERS.map(f => ({ id:f.id, name:f.name, icon:f.icon, count: all.filter(r => r.cat === f.id).length })),
+    ...(unsorted && all.length > unsorted ? [{ id:'none', name:'Not sorted', icon: sv('<path d="M5 7h14M5 12h14M5 17h9"/>'), count: unsorted }] : [])];
+  const heading = cat === 'all' ? 'All my recipes' : cat === 'none' ? 'Not sorted yet' : folder ? folder.name : 'My recipes';
+  const emptyMsg = !all.length
+    ? `<div class="empty"><p><b>No recipes yet.</b></p><p>Tap the red button above to save your first one.</p></div>`
+    : `<div class="empty"><p><b>Nothing in ${esc(heading)} yet.</b></p><p>To put a recipe here, open it and tap <b>Change folder</b>.</p></div>`;
   app.innerHTML = `
     ${removing
       ? `<div class="status bad">Tap <b>Remove</b> next to a recipe to take it out of your cookbook.</div>
          <button class="big green" id="doneBtn">${ICON.check} Done removing</button>`
       : `<button class="big" id="addBtn">${ICON.plus} Add a new recipe</button>`}
-    ${list.length ? `<h2>My recipes</h2><div class="cards">${list.map(r => `
+    ${all.length && !removing ? `<nav class="folders" aria-label="Recipe folders">${tiles.map(t => `
+      <button class="folder${t.id === cat ? ' on' : ''}${t.id === 'pots' || t.id === 'none' ? ' wide' : ''}" data-cat="${t.id}" aria-pressed="${t.id === cat}">
+        ${t.icon}<span>${esc(t.name)}<em>${t.count} ${t.count === 1 ? 'recipe' : 'recipes'}</em></span>
+      </button>`).join('')}</nav>` : ''}
+    ${list.length ? `<h2 id="listTop">${esc(heading)}</h2><div class="cards">${list.map(r => `
       <div class="cardrow">
         <button class="card" data-id="${esc(r.id)}">
           ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<div class="noimg">${ICON.pot}</div>`}
-          <div><b>${esc(r.title)}</b><span>${esc(r.time || (r.ingredients.filter(i => !isGroup(i)).length + ' ingredients'))}</span></div>
+          <div><b>${esc(r.title)}</b><span>${esc([cat === 'all' && folderOf(r.cat) ? folderOf(r.cat).name : '', r.time || (r.ingredients.filter(i => !isGroup(i)).length + ' ingredients')].filter(Boolean).join('  ·  '))}</span></div>
         </button>
         ${removing ? `<button class="rm" data-id="${esc(r.id)}">Remove</button>` : ''}
       </div>`).join('')}</div>
       ${removing ? '' : '<p style="text-align:center"><button class="danger" id="rmMode">Remove recipes</button></p>'}`
-    : `<div class="empty"><p><b>No recipes yet.</b></p><p>Tap the red button above to save your first one.</p></div>`}
+    : emptyMsg}
     ${removing ? '' : cloudBoxHtml()}`;
   wireCloudBox();
   $('#addBtn') && ($('#addBtn').onclick = () => go('add'));
   $('#doneBtn') && ($('#doneBtn').onclick = () => { removing = false; homeScreen(); });
   $('#rmMode') && ($('#rmMode').onclick = () => { removing = true; homeScreen(); window.scrollTo(0, 0); });
+  app.querySelectorAll('.folder').forEach(f => f.onclick = () => go(f.dataset.cat === 'all' ? 'home' : 'cat-' + f.dataset.cat));
   app.querySelectorAll('.card').forEach(c => c.onclick = () => { if (!removing) go('r-' + c.dataset.id); });
   app.querySelectorAll('.rm').forEach(btn => btn.onclick = () => {
     const r = find(btn.dataset.id); if (!r) return;
@@ -370,6 +441,19 @@ function homeScreen(){
       recipes = recipes.filter(x => x.id !== r.id); save(); toast('Recipe removed.'); homeScreen();
     });
   });
+}
+
+// Pop-up to move a recipe into a folder
+function folderPicker(r, after){
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="modal"><div class="box"><h2>Which folder?</h2>
+    ${FOLDERS.map(f => `<button class="big ${r.cat === f.id ? 'green' : 'light'} pick" data-cat="${f.id}" style="justify-content:flex-start">${f.icon} ${esc(f.name)}${r.cat === f.id ? ' ✓' : ''}</button>`).join('')}
+    <button class="danger" id="pickCancel" style="width:100%">Cancel</button></div></div>`;
+  root.querySelectorAll('.pick').forEach(b => b.onclick = () => {
+    r.cat = b.dataset.cat; save(); root.innerHTML = '';
+    toast('Moved to ' + folderOf(r.cat).name + '.'); after && after();
+  });
+  $('#pickCancel').onclick = () => { root.innerHTML = ''; };
 }
 
 // ---------- Sharing a recipe as a cookbook link ----------
@@ -381,7 +465,7 @@ async function squeeze(bytes, how){
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 async function packRecipe(r){
-  const json = new TextEncoder().encode(JSON.stringify({ t:r.title, img:r.image, sv:r.serves, tm:r.time, u:r.url, i:r.ingredients, s:r.steps }));
+  const json = new TextEncoder().encode(JSON.stringify({ t:r.title, img:r.image, sv:r.serves, tm:r.time, u:r.url, i:r.ingredients, s:r.steps, c:r.cat || '' }));
   if (window.CompressionStream) { try { return 'z' + b64url(await squeeze(json, 'pack')); } catch(e) {} }
   return 'j' + b64url(json);
 }
@@ -391,7 +475,7 @@ async function unpackRecipe(code){
   const o = JSON.parse(new TextDecoder().decode(bytes));
   const list = x => Array.isArray(x) ? x.map(v => String(v)).filter(Boolean).slice(0, 200) : [];
   const r = { title: String(o.t || 'Shared recipe').slice(0, 200), image: /^https:\/\//i.test(o.img || '') ? o.img : '', serves: String(o.sv || ''), time: String(o.tm || ''),
-    url: /^https:\/\//i.test(o.u || '') ? o.u : '', ingredients: list(o.i), steps: list(o.s) };
+    url: /^https:\/\//i.test(o.u || '') ? o.u : '', ingredients: list(o.i), steps: list(o.s), cat: folderOf(o.c) ? o.c : '' };
   if (!r.ingredients.length || !r.steps.length) throw new Error('empty');
   return r;
 }
@@ -406,7 +490,7 @@ async function shareRecipe(r){
 function addShared(r){
   const dup = recipes.find(x => x.title === r.title && x.ingredients.join('|') === r.ingredients.join('|'));
   if (dup) { toast('This recipe is already in your cookbook.'); go('r-' + dup.id); return; }
-  const n = Object.assign({}, r, { id: String(Date.now()), added: Date.now(), have: [], v: 2 });
+  const n = Object.assign({}, r, { id: String(Date.now()), added: Date.now(), have: [], v: 2, cat: r.cat || guessFolder(r) });
   recipes.push(n); save(); toast('Recipe saved!'); go('r-' + n.id);
 }
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -478,6 +562,7 @@ function addScreen(prefill=''){
       return;
     }
     r.id = String(Date.now()); r.added = Date.now(); r.have = []; r.v = 2;
+    if (!r.cat) r.cat = guessFolder(r);
     recipes.push(r); save();
     toast('Recipe saved!');
     go('r-' + r.id);
@@ -504,16 +589,20 @@ function manualScreen(edit){
       ingredients: split($('#mIng').value), steps: split($('#mSteps').value), have: [] };
     if (!r.ingredients.length || !r.steps.length) { const st=$('#status'); st.className='status bad'; st.textContent='Please fill in what you need and what to do.'; return; }
     if (edit) { Object.assign(edit, { title: r.title, ingredients: r.ingredients, steps: r.steps, have: [] }); save(); toast('Changes saved!'); go('r-' + edit.id); return; }
-    r.v = 2; recipes.push(r); save(); toast('Recipe saved!'); go('r-' + r.id);
+    r.v = 2; r.cat = guessFolder(r); recipes.push(r); save(); toast('Recipe saved!'); go('r-' + r.id);
   };
 }
 
 function recipeScreen(r){
-  setHeader('Recipe', 'home');
+  setHeader('Recipe', listHash);
   app.innerHTML = `
     ${r.image ? `<img class="hero" src="${esc(r.image)}" alt="" onerror="this.remove()">` : ''}
     <h1>${esc(r.title)}</h1>
     <p class="meta">${esc([r.serves && ('Makes ' + r.serves.replace(/^(serves|makes)\s*/i,'')), r.time].filter(Boolean).join('  ·  '))}</p>
+    <div class="folderline">
+      ${folderOf(r.cat) ? `${folderOf(r.cat).icon}<span>In <b>${esc(folderOf(r.cat).name)}</b></span>` : `<span>Not in a folder yet</span>`}
+      <button id="moveBtn">${folderOf(r.cat) ? 'Change folder' : 'Pick a folder'}</button>
+    </div>
     <button class="big" id="cookBtn">${ICON.pot} Let’s cook!</button>
     <button class="big light" id="listBtn">${ICON.cart} Shopping list</button>
     <button class="big light" id="shareRecipeBtn">${ICON.share} Share this recipe</button>
@@ -523,6 +612,7 @@ function recipeScreen(r){
     <div class="row"><button class="danger" id="editBtn">Fix this recipe</button><button class="danger" id="delBtn" style="text-align:right">Remove this recipe</button></div>`;
   $('#editBtn').onclick = () => go('edit-' + r.id);
   $('#shareRecipeBtn').onclick = () => shareRecipe(r);
+  $('#moveBtn').onclick = () => folderPicker(r, () => recipeScreen(r));
   $('#cookBtn').onclick = () => go('cook-' + r.id);
   $('#listBtn').onclick = () => go('list-' + r.id);
   $('#delBtn').onclick = () => confirmBox(`Remove “${r.title}” from your cookbook?`, 'Yes, remove it', () => {
@@ -789,7 +879,7 @@ async function sync(){
     removedIds = [];
     store();
     syncState = 'ok';
-    if (changed && (location.hash === '' || location.hash === '#home')) homeScreen();
+    if (changed && (location.hash === '' || location.hash === '#home' || location.hash.startsWith('#cat-'))) homeScreen();
   } catch(e) {
     syncState = 'offline';
   } finally {
@@ -809,7 +899,7 @@ function startCloud(){
       sb.auth.onAuthStateChange((ev, s) => { session = s; if (ev === 'PASSWORD_RECOVERY') { recovering = true; setTimeout(newPasswordScreen, 0); } });
       session = (await sb.auth.getSession()).data.session;
       if (recovering) { newPasswordScreen(); return; }
-      if (location.hash === '' || location.hash === '#home') homeScreen();
+      if (location.hash === '' || location.hash === '#home' || location.hash.startsWith('#cat-')) homeScreen();
       if (location.hash === '#signin') signInScreen();
       sync();
     } catch(e) { sb = null; }
@@ -835,6 +925,7 @@ function route(){
   let m;
   if (!h.startsWith('cook-')) keepAwake(false);
   if (h === 'add') return addScreen();
+  if (h.startsWith('cat-')) return homeScreen();
   if (h === 'manual') return manualScreen();
   if (h === 'shared') return sharedScreen();
   if (h === 'signin') return signInScreen();
