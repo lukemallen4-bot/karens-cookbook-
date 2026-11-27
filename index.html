@@ -87,6 +87,10 @@ ul.plain,ol.plain{padding-left:26px;margin:0 0 18px}ul.plain li,ol.plain li{marg
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:20px;z-index:20}
 .modal .box{background:#fff;max-width:460px;width:100%}
 .toast{position:fixed;left:50%;bottom:calc(24px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:#fff;padding:14px 22px;border-radius:14px;z-index:30;font-size:19px;max-width:90vw;text-align:center}
+.group{font-weight:700;color:var(--red-dark);font-size:20px;margin:22px 0 2px;padding-bottom:6px;border-bottom:3px solid var(--line)}
+.note{color:var(--soft);font-size:.82em}
+.check input:checked+span .note{color:#9b8f89}
+li.glabel{list-style:none;margin-left:-26px;font-weight:700;color:var(--red-dark);margin-top:12px}
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -133,19 +137,21 @@ const find = id => recipes.find(r => r.id === id);
 
 // ---------- Reading a recipe from a web address ----------
 // Websites block other pages from reading them directly, so we go through free
-// "reader" services, trying the next one if one is down.
-const PROXIES = [
-  u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-  u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
-  u => 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u)
+// "reader" services, trying the next one if one is down or blocked.
+const HTML_READERS = [
+  { url: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+  { url: u => 'https://r.jina.ai/' + u, headers: { 'X-Return-Format': 'html' } },
+  { url: u => 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u) },
+  { url: u => 'https://corsproxy.io/?url=' + encodeURIComponent(u) }
 ];
-async function fetchText(url, ms=15000){
+async function fetchText(url, ms=12000, headers){
   const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), ms);
-  try { const r = await fetch(url, {signal: ctl.signal}); if (!r.ok) throw new Error(r.status); return await r.text(); }
+  try { const r = await fetch(url, {signal: ctl.signal, headers}); if (!r.ok) throw new Error(r.status); return await r.text(); }
   finally { clearTimeout(t); }
 }
 const decode = s => { const d = new DOMParser().parseFromString('<!doctype html><body>' + String(s ?? ''), 'text/html'); return (d.body.textContent || '').replace(/\s+/g,' ').trim(); };
 
+// --- Best case: the site includes a tidy, hidden copy of the recipe (schema.org "Recipe") ---
 function findRecipeJson(node){
   if (!node || typeof node !== 'object') return null;
   if (Array.isArray(node)) { for (const n of node) { const f = findRecipeJson(n); if (f) return f; } return null; }
@@ -174,6 +180,82 @@ function pickImage(img){
   if (Array.isArray(img)) return pickImage(img[0]);
   return img.url || img.contentUrl || '';
 }
+
+// --- Cleaning up messy text so only real ingredients and steps are left ---
+// Lines that mean "the recipe is over, the rest is ads and other recipes"
+const STOP = /^(you('|’)?ll also (love|like)|you (may|might) also (love|like)|try (one of )?these|more (recipes|from|like this)|related( recipes| posts| articles)?|popular (recipes|now)|nutrition( facts| information| info)?|recipe notes?|notes?|tips?( (and|&) tricks)?|video|reviews?|comments?|did you (make|try) (this|it)|rate this|jump to|sign up|newsletter|get the recipe|leave a (comment|review))\b/i;
+// Lines to skip but keep going (ads dropped into the middle of a recipe)
+const SKIP = /^(advertisement|continue reading|sponsored|photo:|image \d+|yields?:|servings?:|serves:|prep( time)?:|cook( time)?:|total( time)?:|active( time)?:|cal(ories)?:)/i;
+const SKIP_SHORT = /^(ad|ads|watch|shop|save|print|pin it|share|email)\b/i;
+const ING_HEAD = /^(ingredients?|what you('|’)?ll need|what you need)\b.{0,30}$/i;
+const DIR_HEAD = /^(directions?|instructions?|method|steps|preparation|how to make( it)?)\b.{0,30}$/i;
+
+function cleanText(s){
+  return String(s ?? '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')          // pictures
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')       // links -> just their words
+    .replace(/https?:\/\/\S+/g, '')                // bare web addresses
+    .replace(/\[(x| )\]/gi, '')                    // checkboxes
+    .replace(/\*\*|__|`/g, '')                     // bold markers
+    .replace(/\\([\\`*_{}\[\]()#+\-.!])/g, '$1')   // escaped characters
+    .replace(/^[\s>*•·\-–+#]+/, '')                // bullets, heading marks
+    .replace(/^(step\s*)?\d+\s*[.):]\s+/i, '')    // "1. " or "Step 2:"
+    .replace(/^\*|\*$/g, '')
+    .replace(/\s+/g, ' ').trim();
+}
+// "Best Peanut Butter Pie Recipe - How to Make..." -> "Best Peanut Butter Pie"
+const cleanTitle = s => cleanText(s).split(/\s+[-|–—:]\s+/)[0].replace(/\s+recipe$/i, '').trim();
+const isGroup = s => /:$/.test(s) && s.length < 60;        // "For the Crust:"
+function toLines(raw){
+  return raw.map(r => {
+    const t = String(r ?? '').trim();
+    return { head: /^#{1,6}\s/.test(t), link: /^[\s\-*+\d.)]*!?\[/.test(t) && /\]\(/.test(t), text: cleanText(t) };
+  }).filter(l => l.text);
+}
+function collect(lines, kind){
+  const out = [];
+  for (const l of lines) {
+    if (STOP.test(l.text) && l.text.length < 60 && (l.head || !/\.$/.test(l.text))) break;
+    if (l.link || SKIP.test(l.text) || (SKIP_SHORT.test(l.text) && l.text.length < 25)) continue;
+    if (kind === 'ing') {
+      if (l.text.length > 160) continue;
+      if (l.head && !isGroup(l.text)) l.text += ':';
+      out.push(l.text);
+    } else {
+      if (l.head || isGroup(l.text) || l.text.length < 8) continue;
+      out.push(l.text);
+    }
+  }
+  while (out.length && isGroup(out[out.length - 1])) out.pop();   // no empty section at the end
+  return kind === 'ing' ? out : out.slice(0, 40);
+}
+function tidyRecipe(r){
+  r.ingredients = collect(toLines(r.ingredients), 'ing');
+  r.steps = collect(toLines(r.steps), 'step');
+  return r;
+}
+
+// --- Backup plan: find the "Ingredients" and "Directions" headings in the page text ---
+function fromLines(raw){
+  const L = toLines(raw);
+  // For each "Directions" heading, use the closest "Ingredients" heading above it
+  // (pages often have an "Ingredients" link near the top that isn't the real list).
+  for (let j = 0; j < L.length; j++) {
+    if (!DIR_HEAD.test(L[j].text.replace(/:$/, ''))) continue;
+    let i = j - 1; while (i >= 0 && !ING_HEAD.test(L[i].text.replace(/:$/, ''))) i--;
+    if (i < 0) continue;
+    const ingredients = collect(L.slice(i + 1, j), 'ing');
+    const steps = collect(L.slice(j + 1), 'step');
+    if (ingredients.filter(x => !isGroup(x)).length >= 2 && steps.length) return { title:'My recipe', image:'', serves:'', time:'', ingredients, steps, url:'' };
+  }
+  return null;
+}
+function htmlToLines(doc){
+  doc.querySelectorAll('script,style,noscript,nav,footer,aside,form,button,svg').forEach(n => n.remove());
+  return [...doc.querySelectorAll('h1,h2,h3,h4,h5,h6,li,p')]
+    .filter(el => !el.querySelector('li,p'))   // avoid repeating text from nested lists
+    .map(el => (/^H\d$/.test(el.tagName) ? '## ' : '') + el.textContent.replace(/\s+/g, ' ').trim());
+}
 function fromHtml(html, url){
   const doc = new DOMParser().parseFromString(html, 'text/html');
   for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
@@ -181,7 +263,7 @@ function fromHtml(html, url){
     const r = findRecipeJson(data);
     if (r && r.recipeIngredient) {
       const yieldRaw = [].concat(r.recipeYield || [])[0];
-      return {
+      return tidyRecipe({
         title: decode(r.name) || 'My recipe',
         image: pickImage(r.image),
         serves: yieldRaw ? decode(yieldRaw) : '',
@@ -189,39 +271,43 @@ function fromHtml(html, url){
         ingredients: [].concat(r.recipeIngredient).map(decode).filter(Boolean),
         steps: flattenSteps(r.recipeInstructions),
         url
-      };
+      });
     }
   }
-  // Backup plan: look for headings named "Ingredients" and "Instructions" on the page.
-  const lines = (doc.body ? doc.body.innerText || doc.body.textContent : '').split(/\n+/).map(s=>s.trim()).filter(Boolean);
-  const r = fromPlainText(lines.join('\n'));
-  if (r) { r.title = decode(doc.querySelector('meta[property="og:title"]')?.content || doc.title) || r.title; r.image = doc.querySelector('meta[property="og:image"]')?.content || ''; r.url = url; }
+  const title = decode(doc.querySelector('meta[property="og:title"]')?.content || doc.title);
+  const image = doc.querySelector('meta[property="og:image"]')?.content || '';
+  const r = fromLines(htmlToLines(doc));
+  if (r) Object.assign(r, { title: cleanTitle(title) || r.title, image, url });
   return r;
 }
-function fromPlainText(text){
-  const lines = text.split(/\n+/).map(s => s.replace(/^[\s*•\-–#]+/, '').trim()).filter(Boolean);
-  const iIng = lines.findIndex(l => /^ingredients?\b:?$/i.test(l));
-  const iSteps = lines.findIndex((l,i) => i > iIng && /^(instructions?|directions?|method|steps|preparation|how to make it)\b:?$/i.test(l));
-  if (iIng < 0 || iSteps < 0) return null;
-  const ingredients = lines.slice(iIng+1, iSteps).filter(l => l.length < 160);
-  const after = lines.slice(iSteps+1);
-  const end = after.findIndex(l => /^(notes?|nutrition|tips|video|reviews?|comments?)\b/i.test(l));
-  const steps = (end < 0 ? after : after.slice(0, end)).map(l => l.replace(/^(step\s*)?\d+[.):]\s*/i,'')).filter(l => l.length > 8).slice(0, 40);
-  if (!ingredients.length || !steps.length) return null;
-  return { title: 'My recipe', image:'', serves:'', time:'', ingredients, steps, url:'' };
-}
 async function readRecipe(url){
-  for (const p of PROXIES) {
-    try { const html = await fetchText(p(url)); const r = fromHtml(html, url); if (r && r.steps.length) return r; }
+  for (const p of HTML_READERS) {
+    try { const r = fromHtml(await fetchText(p.url(url), 12000, p.headers), url); if (r && r.steps.length) return r; }
     catch(e) { /* try the next reader */ }
   }
-  try { // last try: a reader that turns the page into plain text
+  try { // last try: the page as plain text
     const txt = await fetchText('https://r.jina.ai/' + url, 25000);
-    const r = fromPlainText(txt);
-    if (r) { r.url = url; const t = /^Title:\s*(.+)$/m.exec(txt); if (t) r.title = t[1].trim(); return r; }
+    const r = fromLines(txt.split(/\n+/));
+    if (r) { r.url = url; const t = /^Title:\s*(.+)$/m.exec(txt); if (t) r.title = cleanTitle(t[1]); return r; }
   } catch(e) {}
   return null;
 }
+
+// Fix up recipes that were saved by the first version of the app
+let fixed = false;
+for (const r of recipes) if (!r.v) { tidyRecipe(r); r.title = cleanText(r.title) || 'My recipe'; r.have = []; r.v = 2; fixed = true; }
+if (fixed) save();
+
+// Splits "1 1/4 cups powdered sugar, sifted" into amount / item / note so the list is easy to scan
+const AMOUNT = /^((?:about |approx\.? )?[\d\s\/.½¼¾⅓⅔⅛\-–]+(?:\s*\([^)]*\))?\s*(?:(?:cups?|c\.|tablespoons?|tbsps?\.?|teaspoons?|tsps?\.?|ounces?|oz\.?|pounds?|lbs?\.?|grams?|g|kg|ml|liters?|pinch(?:es)?|dash(?:es)?|cloves?|cans?|packages?|pkgs?\.?|sticks?|slices?|quarts?|qts?\.?|pints?|bunch(?:es)?|heads?|stalks?|sprigs?|jars?|bottles?|bags?|boxes?|containers?|large|medium|small|whole)\b\.?\s*)*)(.*)$/i;
+function ingHtml(s){
+  const m = AMOUNT.exec(s); const amt = m && /\d|½|¼|¾|⅓|⅔|⅛/.test(m[1]) ? m[1].trim() : '';
+  const rest = amt ? m[2] : s;
+  const c = rest.indexOf(', ');
+  const item = c > 0 ? rest.slice(0, c) : rest, note = c > 0 ? rest.slice(c + 2) : '';
+  return (amt ? `<b>${esc(amt)}</b> ` : '') + esc(item) + (note ? ` <span class="note">${esc(note)}</span>` : '');
+}
+const groupHtml = s => `<div class="group">${esc(s.replace(/:$/, ''))}</div>`;
 
 // ---------- Screens ----------
 // Each screen has its own address (#add, #r-123 ...) so the iPhone swipe-back works too.
@@ -281,7 +367,7 @@ function addScreen(prefill=''){
       st.textContent = 'Sorry, I couldn’t read that page. Some websites won’t let me. You can tap “Type it in myself” below, or try a different recipe.';
       return;
     }
-    r.id = String(Date.now()); r.added = Date.now(); r.have = [];
+    r.id = String(Date.now()); r.added = Date.now(); r.have = []; r.v = 2;
     recipes.push(r); save();
     toast('Recipe saved!');
     go('r-' + r.id);
@@ -289,23 +375,26 @@ function addScreen(prefill=''){
   if (prefill) $('#getBtn').click();
 }
 
-function manualScreen(){
-  setHeader('Type a recipe', 'add');
+function manualScreen(edit){
+  setHeader(edit ? 'Fix this recipe' : 'Type a recipe', edit ? 'r-' + edit.id : 'add');
   app.innerHTML = `
     <label for="mTitle">Recipe name</label>
     <input type="text" id="mTitle" placeholder="Grandma's meatloaf">
+    ${edit ? '<p class="hint">Change anything that looks wrong. To make a heading like \u201cFor the crust:\u201d, end the line with a colon.</p>' : ''}
     <label for="mIng">What you need (one thing on each line)</label>
     <textarea id="mIng" placeholder="2 cups flour&#10;1 egg"></textarea>
     <label for="mSteps">What to do (one step on each line)</label>
     <textarea id="mSteps" placeholder="Heat the oven to 350.&#10;Mix everything in a bowl."></textarea>
     <div id="status"></div>
     <button class="big" id="saveBtn">${ICON.check} Save recipe</button>`;
+  if (edit) { $('#mTitle').value = edit.title; $('#mIng').value = edit.ingredients.join('\n'); $('#mSteps').value = edit.steps.join('\n'); }
   $('#saveBtn').onclick = () => {
     const split = s => s.split(/\n+/).map(x => x.trim()).filter(Boolean);
     const r = { id:String(Date.now()), added:Date.now(), title: $('#mTitle').value.trim() || 'My recipe', image:'', serves:'', time:'', url:'',
       ingredients: split($('#mIng').value), steps: split($('#mSteps').value), have: [] };
     if (!r.ingredients.length || !r.steps.length) { const st=$('#status'); st.className='status bad'; st.textContent='Please fill in what you need and what to do.'; return; }
-    recipes.push(r); save(); toast('Recipe saved!'); go('r-' + r.id);
+    if (edit) { Object.assign(edit, { title: r.title, ingredients: r.ingredients, steps: r.steps, have: [] }); save(); toast('Changes saved!'); go('r-' + edit.id); return; }
+    r.v = 2; recipes.push(r); save(); toast('Recipe saved!'); go('r-' + r.id);
   };
 }
 
@@ -317,10 +406,11 @@ function recipeScreen(r){
     <p class="meta">${esc([r.serves && ('Makes ' + r.serves.replace(/^(serves|makes)\s*/i,'')), r.time].filter(Boolean).join('  ·  '))}</p>
     <button class="big" id="cookBtn">${ICON.pot} Let’s cook!</button>
     <button class="big light" id="listBtn">${ICON.cart} Shopping list</button>
-    <div class="box"><h2>What you need</h2><ul class="plain">${r.ingredients.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+    <div class="box"><h2>What you need</h2><ul class="plain">${r.ingredients.map(i => isGroup(i) ? `<li class="glabel">${esc(i.replace(/:$/,''))}</li>` : `<li>${ingHtml(i)}</li>`).join('')}</ul>
     <h2>What to do</h2><ol class="plain">${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
     ${/^https:\/\//i.test(r.url) ? `<p><a class="small-link" href="${esc(r.url)}" target="_blank" rel="noopener">See the original website</a></p>` : ''}
-    <button class="danger" id="delBtn">Remove this recipe</button>`;
+    <div class="row"><button class="danger" id="editBtn">Fix this recipe</button><button class="danger" id="delBtn" style="text-align:right">Remove this recipe</button></div>`;
+  $('#editBtn').onclick = () => go('edit-' + r.id);
   $('#cookBtn').onclick = () => go('cook-' + r.id);
   $('#listBtn').onclick = () => go('list-' + r.id);
   $('#delBtn').onclick = () => confirmBox(`Remove “${r.title}” from your cookbook?`, 'Yes, remove it', () => {
@@ -333,20 +423,27 @@ function listScreen(r){
   r.have = r.have || [];
   app.innerHTML = `
     <h2>${esc(r.title)}</h2>
-    <p class="hint">Tap things you already have or put in your cart.</p>
-    <div id="items">${r.ingredients.map((i,n) => `
-      <label class="check"><input type="checkbox" data-n="${n}" ${r.have.includes(n)?'checked':''}><span>${esc(i)}</span></label>`).join('')}</div>
+    <p class="hint">Tap each thing when it\u2019s in your cart, or if you already have it at home.</p>
+    <div class="status good" id="left"></div>
+    <div id="items">${r.ingredients.map((i,n) => isGroup(i) ? groupHtml(i) : `
+      <label class="check"><input type="checkbox" data-n="${n}" ${r.have.includes(n)?'checked':''}><span>${ingHtml(i)}</span></label>`).join('')}</div>
     <div style="height:18px"></div>
     <button class="big light" id="shareBtn">${ICON.share} Send this list</button>
     <button class="big light" id="clearBtn">Start the list over</button>`;
+  const items = r.ingredients.map((_,n) => n).filter(n => !isGroup(r.ingredients[n]));
+  const showLeft = () => {
+    const left = items.filter(n => !r.have.includes(n)).length;
+    $('#left').textContent = left ? `${left} of ${items.length} ${items.length === 1 ? 'thing' : 'things'} left to get` : 'You\u2019ve got everything!';
+  };
+  showLeft();
   app.querySelectorAll('#items input').forEach(cb => cb.onchange = () => {
     const n = +cb.dataset.n;
     r.have = cb.checked ? [...new Set([...r.have, n])] : r.have.filter(x => x !== n);
-    save();
+    save(); showLeft();
   });
   $('#shareBtn').onclick = async () => {
-    const need = r.ingredients.filter((_,n) => !r.have.includes(n));
-    const text = `Shopping list for ${r.title}:\n` + (need.length ? need : r.ingredients).map(i => '• ' + i).join('\n');
+    const need = items.filter(n => !r.have.includes(n));
+    const text = `Shopping list for ${r.title}:\n` + (need.length ? need : items).map(n => '\u2022 ' + r.ingredients[n]).join('\n');
     try { if (navigator.share) { await navigator.share({ title: 'Shopping list', text }); return; } } catch(e) { if (e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text); toast('List copied. You can paste it in a text.'); } catch(e) { toast('Could not send the list.'); }
   };
@@ -416,7 +513,7 @@ function cookScreen(r, step){
   if (step === 0) {
     body = `<div class="stepno">Before you start</div>
       <p class="steptext" style="font-size:24px;min-height:0">Get these out on the counter. Tap each one as you find it.</p>
-      <div>${r.ingredients.map(i => `<label class="check"><input type="checkbox"><span>${esc(i)}</span></label>`).join('')}</div>`;
+      <div>${r.ingredients.map(i => isGroup(i) ? groupHtml(i) : `<label class="check"><input type="checkbox"><span>${ingHtml(i)}</span></label>`).join('')}</div>`;
   } else if (step <= N) {
     const text = r.steps[step - 1], mins = findMinutes(text);
     body = `<div class="stepno">Step ${step} of ${N}</div>
@@ -461,6 +558,7 @@ function route(){
   if (!h.startsWith('cook-')) keepAwake(false);
   if (h === 'add') return addScreen();
   if (h === 'manual') return manualScreen();
+  if ((m = /^edit-(\d+)$/.exec(h)) && find(m[1])) return manualScreen(find(m[1]));
   if ((m = /^r-(\d+)$/.exec(h)) && find(m[1])) return recipeScreen(find(m[1]));
   if ((m = /^list-(\d+)$/.exec(h)) && find(m[1])) return listScreen(find(m[1]));
   if ((m = /^cook-(\d+)(?:-(\d+))?$/.exec(h)) && find(m[1])) return cookScreen(find(m[1]), +(m[2] || 0));
