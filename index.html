@@ -91,6 +91,9 @@ ul.plain,ol.plain{padding-left:26px;margin:0 0 18px}ul.plain li,ol.plain li{marg
 .note{color:var(--soft);font-size:.82em}
 .check input:checked+span .note{color:#9b8f89}
 li.glabel{list-style:none;margin-left:-26px;font-weight:700;color:var(--red-dark);margin-top:12px}
+.cardrow{display:flex;gap:10px;align-items:stretch}
+.cardrow .card{flex:1}
+.rm{flex:none;border:0;border-radius:18px;background:var(--red);color:#fff;font-weight:700;padding:0 16px;font-size:19px;cursor:pointer}
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -318,19 +321,105 @@ function setHeader(title, backTo){
   b.onclick = () => go(backTo);
 }
 
+let removing = false;
 function homeScreen(){
   setHeader("Karen's Cookbook", null);
   const list = [...recipes].sort((a,b) => (b.added||0) - (a.added||0));
+  if (!list.length) removing = false;
   app.innerHTML = `
-    <button class="big" id="addBtn">${ICON.plus} Add a new recipe</button>
+    ${removing
+      ? `<div class="status bad">Tap <b>Remove</b> next to a recipe to take it out of your cookbook.</div>
+         <button class="big green" id="doneBtn">${ICON.check} Done removing</button>`
+      : `<button class="big" id="addBtn">${ICON.plus} Add a new recipe</button>`}
     ${list.length ? `<h2>My recipes</h2><div class="cards">${list.map(r => `
-      <button class="card" data-id="${esc(r.id)}">
-        ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<div class="noimg">${ICON.pot}</div>`}
-        <div><b>${esc(r.title)}</b><span>${esc(r.time || (r.ingredients.length + ' ingredients'))}</span></div>
-      </button>`).join('')}</div>`
+      <div class="cardrow">
+        <button class="card" data-id="${esc(r.id)}">
+          ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<div class="noimg">${ICON.pot}</div>`}
+          <div><b>${esc(r.title)}</b><span>${esc(r.time || (r.ingredients.filter(i => !isGroup(i)).length + ' ingredients'))}</span></div>
+        </button>
+        ${removing ? `<button class="rm" data-id="${esc(r.id)}">Remove</button>` : ''}
+      </div>`).join('')}</div>
+      ${removing ? '' : '<p style="text-align:center"><button class="danger" id="rmMode">Remove recipes</button></p>'}`
     : `<div class="empty"><p><b>No recipes yet.</b></p><p>Tap the red button above to save your first one.</p></div>`}`;
-  $('#addBtn').onclick = () => go('add');
-  app.querySelectorAll('.card').forEach(c => c.onclick = () => go('r-' + c.dataset.id));
+  $('#addBtn') && ($('#addBtn').onclick = () => go('add'));
+  $('#doneBtn') && ($('#doneBtn').onclick = () => { removing = false; homeScreen(); });
+  $('#rmMode') && ($('#rmMode').onclick = () => { removing = true; homeScreen(); window.scrollTo(0, 0); });
+  app.querySelectorAll('.card').forEach(c => c.onclick = () => { if (!removing) go('r-' + c.dataset.id); });
+  app.querySelectorAll('.rm').forEach(btn => btn.onclick = () => {
+    const r = find(btn.dataset.id); if (!r) return;
+    confirmBox(`Remove “${r.title}” from your cookbook?`, 'Yes, remove it', () => {
+      recipes = recipes.filter(x => x.id !== r.id); save(); toast('Recipe removed.'); homeScreen();
+    });
+  });
+}
+
+// ---------- Sharing a recipe as a cookbook link ----------
+// The whole recipe is squeezed into the link itself, so nothing needs a server.
+const b64url = bytes => { let s = ''; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); };
+const unb64url = str => Uint8Array.from(atob(str.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+async function squeeze(bytes, how){
+  const stream = new Blob([bytes]).stream().pipeThrough(how === 'pack' ? new CompressionStream('deflate-raw') : new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function packRecipe(r){
+  const json = new TextEncoder().encode(JSON.stringify({ t:r.title, img:r.image, sv:r.serves, tm:r.time, u:r.url, i:r.ingredients, s:r.steps }));
+  if (window.CompressionStream) { try { return 'z' + b64url(await squeeze(json, 'pack')); } catch(e) {} }
+  return 'j' + b64url(json);
+}
+async function unpackRecipe(code){
+  let bytes = unb64url(code.slice(1));
+  if (code[0] === 'z') bytes = await squeeze(bytes, 'unpack');
+  const o = JSON.parse(new TextDecoder().decode(bytes));
+  const list = x => Array.isArray(x) ? x.map(v => String(v)).filter(Boolean).slice(0, 200) : [];
+  const r = { title: String(o.t || 'Shared recipe').slice(0, 200), image: /^https:\/\//i.test(o.img || '') ? o.img : '', serves: String(o.sv || ''), time: String(o.tm || ''),
+    url: /^https:\/\//i.test(o.u || '') ? o.u : '', ingredients: list(o.i), steps: list(o.s) };
+  if (!r.ingredients.length || !r.steps.length) throw new Error('empty');
+  return r;
+}
+async function shareRecipe(r){
+  let link;
+  try { link = location.origin + location.pathname + '?r=' + await packRecipe(r); }
+  catch(e) { toast('Sorry, this recipe couldn’t be shared.'); return; }
+  try { if (navigator.share) { await navigator.share({ title: r.title, text: `${r.title} – from my cookbook`, url: link }); return; } }
+  catch(e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(link); toast('Link copied. Paste it in a text message.'); } catch(e) { toast('Could not share right now.'); }
+}
+function addShared(r){
+  const dup = recipes.find(x => x.title === r.title && x.ingredients.join('|') === r.ingredients.join('|'));
+  if (dup) { toast('This recipe is already in your cookbook.'); go('r-' + dup.id); return; }
+  const n = Object.assign({}, r, { id: String(Date.now()), added: Date.now(), have: [], v: 2 });
+  recipes.push(n); save(); toast('Recipe saved!'); go('r-' + n.id);
+}
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const inApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let incoming = null, incomingLink = '';
+function sharedScreen(){
+  const r = incoming; if (!r) return go('home');
+  setHeader('A recipe for you', 'home');
+  // On iPhone, Safari and the Home Screen app keep separate recipe books,
+  // so from Safari we walk them through copying the link into the app.
+  const viaCopy = isIOS && !inApp;
+  app.innerHTML = `
+    ${r.image ? `<img class="hero" src="${esc(r.image)}" alt="" onerror="this.remove()">` : ''}
+    <h1>${esc(r.title)}</h1>
+    <p class="meta">Someone shared this recipe with you.</p>
+    ${viaCopy ? `
+      <div class="box"><h2>Save it to your Cookbook app</h2>
+        <ol class="howto"><li>Tap <b>Copy</b> below.</li><li>Open the <b>Cookbook</b> app on your Home Screen.</li>
+        <li>Tap <b>Add a new recipe</b>, then <b>Paste</b>, then <b>Get the recipe</b>.</li></ol>
+        <button class="big" id="copyBtn">${ICON.paste} Copy</button>
+        <p class="hint" style="margin:0">No Cookbook app yet? Tap the Share button at the bottom of Safari, then <b>Add to Home Screen</b>.</p>
+      </div>`
+    : `<button class="big" id="saveShared">${ICON.check} Save to my cookbook</button>`}
+    <div class="box"><h2>What you need</h2><ul class="plain">${r.ingredients.map(i => isGroup(i) ? `<li class="glabel">${esc(i.replace(/:$/,''))}</li>` : `<li>${ingHtml(i)}</li>`).join('')}</ul>
+    <h2>What to do</h2><ol class="plain">${r.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>`;
+  $('#saveShared') && ($('#saveShared').onclick = () => { incoming = null; addShared(r); });
+  $('#copyBtn') && ($('#copyBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText(incomingLink); toast('Copied! Now open your Cookbook app.'); } catch(e) { toast('Could not copy. Try again.'); }
+  });
+}
+function sharedCode(text){
+  try { const u = new URL(text); return u.hostname === location.hostname ? u.searchParams.get('r') : null; } catch(e) { return null; }
 }
 
 function addScreen(prefill=''){
@@ -357,6 +446,8 @@ function addScreen(prefill=''){
     let u = urlIn.value.trim();
     const m = u.match(/https?:\/\/\S+/i); if (m) u = m[0];  // works even if extra words were copied
     const st = $('#status');
+    const code = sharedCode(u);
+    if (code) { try { addShared(await unpackRecipe(code)); } catch(e) { st.className='status bad'; st.textContent='That shared link seems to be broken. Ask them to share it again.'; } return; }
     if (!/^https?:\/\//i.test(u)) { st.className='status bad'; st.textContent = 'That doesn’t look like a web address yet. Copy it from the recipe page and tap Paste.'; return; }
     const btn = $('#getBtn'); btn.disabled = true;
     st.className = 'status wait'; st.innerHTML = '<span class="spinner"></span>Reading the recipe… this can take a few seconds.';
@@ -406,11 +497,13 @@ function recipeScreen(r){
     <p class="meta">${esc([r.serves && ('Makes ' + r.serves.replace(/^(serves|makes)\s*/i,'')), r.time].filter(Boolean).join('  ·  '))}</p>
     <button class="big" id="cookBtn">${ICON.pot} Let’s cook!</button>
     <button class="big light" id="listBtn">${ICON.cart} Shopping list</button>
+    <button class="big light" id="shareRecipeBtn">${ICON.share} Share this recipe</button>
     <div class="box"><h2>What you need</h2><ul class="plain">${r.ingredients.map(i => isGroup(i) ? `<li class="glabel">${esc(i.replace(/:$/,''))}</li>` : `<li>${ingHtml(i)}</li>`).join('')}</ul>
     <h2>What to do</h2><ol class="plain">${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
     ${/^https:\/\//i.test(r.url) ? `<p><a class="small-link" href="${esc(r.url)}" target="_blank" rel="noopener">See the original website</a></p>` : ''}
     <div class="row"><button class="danger" id="editBtn">Fix this recipe</button><button class="danger" id="delBtn" style="text-align:right">Remove this recipe</button></div>`;
   $('#editBtn').onclick = () => go('edit-' + r.id);
+  $('#shareRecipeBtn').onclick = () => shareRecipe(r);
   $('#cookBtn').onclick = () => go('cook-' + r.id);
   $('#listBtn').onclick = () => go('list-' + r.id);
   $('#delBtn').onclick = () => confirmBox(`Remove “${r.title}” from your cookbook?`, 'Yes, remove it', () => {
@@ -558,6 +651,7 @@ function route(){
   if (!h.startsWith('cook-')) keepAwake(false);
   if (h === 'add') return addScreen();
   if (h === 'manual') return manualScreen();
+  if (h === 'shared') return sharedScreen();
   if ((m = /^edit-(\d+)$/.exec(h)) && find(m[1])) return manualScreen(find(m[1]));
   if ((m = /^r-(\d+)$/.exec(h)) && find(m[1])) return recipeScreen(find(m[1]));
   if ((m = /^list-(\d+)$/.exec(h)) && find(m[1])) return listScreen(find(m[1]));
@@ -568,8 +662,15 @@ window.addEventListener('hashchange', route);
 
 // A link like  .../?url=https://recipe-site.com/...  adds that recipe straight away
 // (this is what the iPhone "Share" shortcut uses).
-const shared = new URLSearchParams(location.search).get('url') || new URLSearchParams(location.search).get('text');
-if (shared) {
+const params = new URLSearchParams(location.search);
+const shared = params.get('url') || params.get('text');
+if (params.get('r')) {
+  incomingLink = location.href;
+  history.replaceState(null, '', location.pathname + '#shared');
+  unpackRecipe(params.get('r'))
+    .then(r => { incoming = r; sharedScreen(); })
+    .catch(() => { toast('That shared link seems to be broken.'); go('home'); route(); });
+} else if (shared) {
   history.replaceState(null, '', location.pathname + '#add');
   addScreen(shared);
 } else route();
