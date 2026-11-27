@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Karen's Cookbook</title>
+<meta name="theme-color" content="#d94b2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Cookbook">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* Built to be calm and hard to get lost in:
+   one job per screen, giant buttons, big readable text (Atkinson Hyperlegible),
+   a Back button always in the same spot, nothing that can be deleted by accident. */
+:root{
+  --red:#d94b2b; --red-dark:#b23a1f; --ink:#1f1a17; --soft:#5f5650;
+  --bg:#ffffff; --card:#fff6f2; --line:#eedcd4; --ok:#2f7d4a;
+  --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:20px/1.5 "Atkinson Hyperlegible",-apple-system,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(24px + var(--safe-b))}
+button,input,textarea{font:inherit;color:inherit}
+h1{font-size:34px;line-height:1.1;margin:0}
+h2{font-size:26px;line-height:1.2;margin:0 0 12px}
+p{margin:0 0 14px}
+.wrap{max-width:680px;margin:0 auto;padding:0 18px}
+header.top{background:var(--red);color:#fff;padding:calc(18px + var(--safe-t)) 0 18px}
+header.top .wrap{display:flex;align-items:center;gap:12px;min-height:56px}
+header.top h1{font-size:28px;flex:1}
+.back{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:14px;padding:10px 16px;min-height:52px;font-weight:700;display:flex;align-items:center;gap:6px;cursor:pointer}
+.back svg{width:22px;height:22px}
+main{padding-top:20px}
+.big{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:72px;border:0;border-radius:18px;
+  background:var(--red);color:#fff;font-size:24px;font-weight:700;padding:14px 20px;cursor:pointer;margin:0 0 14px;text-decoration:none}
+.big:active{background:var(--red-dark);transform:scale(.99)}
+.big.light{background:var(--card);color:var(--ink);border:2px solid var(--line)}
+.big.green{background:var(--ok)}
+.big svg{width:30px;height:30px;flex:none}
+.big[disabled]{opacity:.5}
+.row{display:flex;gap:12px}.row>*{flex:1}
+.hint{color:var(--soft);font-size:18px}
+.box{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:18px;margin-bottom:16px}
+.howto{margin:0 0 18px;padding-left:28px}.howto li{margin-bottom:6px}
+input[type=url],textarea,input[type=text]{width:100%;font-size:20px;padding:16px;border:2px solid #cbbcb4;border-radius:14px;background:#fff;margin-bottom:14px}
+textarea{min-height:180px}
+input:focus,textarea:focus,button:focus-visible{outline:4px solid #f2a48f;outline-offset:2px}
+label{display:block;font-weight:700;margin-bottom:6px}
+.status{padding:16px;border-radius:14px;margin:4px 0 16px;font-size:20px}
+.status.wait{background:#fff3cd}.status.bad{background:#fde3dc}.status.good{background:#e1f2e6}
+.spinner{display:inline-block;width:22px;height:22px;border:3px solid #c9a227;border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite;vertical-align:-4px;margin-right:8px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cards{display:grid;gap:14px}
+.card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--card);border:2px solid var(--line);border-radius:18px;padding:12px;cursor:pointer;min-height:92px}
+.card img,.card .noimg{width:80px;height:80px;border-radius:12px;object-fit:cover;flex:none;background:#f3d6cc}
+.card .noimg{display:grid;place-items:center;color:var(--red)}
+.card .noimg svg{width:40px;height:40px}
+.card b{font-size:22px;line-height:1.25;display:block}
+.card span{color:var(--soft);font-size:17px}
+.empty{text-align:center;padding:30px 10px;color:var(--soft)}
+.hero{width:100%;max-height:300px;object-fit:cover;border-radius:18px;margin-bottom:16px;display:block}
+.meta{color:var(--soft);margin:8px 0 18px}
+.check{display:flex;align-items:flex-start;gap:14px;padding:14px 4px;border-bottom:2px solid var(--line);cursor:pointer;font-size:22px}
+.check input{appearance:none;-webkit-appearance:none;width:36px;height:36px;border:3px solid #b9a79e;border-radius:10px;flex:none;margin:0;background:#fff;display:grid;place-items:center;cursor:pointer}
+.check input:checked{background:var(--ok);border-color:var(--ok)}
+.check input:checked::after{content:"";width:10px;height:18px;border:solid #fff;border-width:0 4px 4px 0;transform:rotate(45deg) translate(-1px,-2px)}
+.check input:checked+span{text-decoration:line-through;color:#9b8f89}
+ul.plain,ol.plain{padding-left:26px;margin:0 0 18px}ul.plain li,ol.plain li{margin-bottom:8px}
+.progress{height:12px;background:var(--line);border-radius:6px;overflow:hidden;margin:0 0 10px}
+.progress i{display:block;height:100%;background:var(--red);transition:width .3s}
+.stepno{font-weight:700;color:var(--red);font-size:22px;margin-bottom:10px}
+.steptext{font-size:28px;line-height:1.45;margin:0 0 24px;min-height:120px}
+.cookbar{position:sticky;bottom:0;background:linear-gradient(transparent,#fff 18px);padding:22px 0 calc(8px + var(--safe-b))}
+.timer{position:sticky;top:0;z-index:5;background:#1f1a17;color:#fff;border-radius:0 0 16px 16px;padding:12px 18px;display:flex;align-items:center;gap:12px;font-size:22px}
+.timer b{font-size:30px;font-variant-numeric:tabular-nums;flex:1}
+.timer button{background:#fff;color:#1f1a17;border:0;border-radius:12px;padding:10px 14px;font-weight:700;min-height:48px}
+.timer.done{background:var(--ok);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.75}}
+.danger{background:none;border:0;color:var(--red-dark);text-decoration:underline;font-size:18px;padding:12px 0;cursor:pointer}
+.small-link{color:var(--soft);font-size:18px;word-break:break-word}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:20px;z-index:20}
+.modal .box{background:#fff;max-width:460px;width:100%}
+.toast{position:fixed;left:50%;bottom:calc(24px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:#fff;padding:14px 22px;border-radius:14px;z-index:30;font-size:19px;max-width:90vw;text-align:center}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <button class="back hidden" id="backBtn" aria-label="Go back">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>Back
+  </button>
+  <h1 id="title">Karen's Cookbook</h1>
+</div></header>
+<main class="wrap" id="app"></main>
+<div id="modalRoot"></div>
+
+<script>
+{
+// ---------- Little helpers ----------
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICON = {
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  cart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.4 11h11l2-8H6.2"/><circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/></svg>',
+  pot:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path d="M2 10h20M10 6h4"/></svg>',
+  paste:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V2.8h6V4"/></svg>',
+  speak:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>',
+  clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>',
+  share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6h14v-6"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
+  pen:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>'
+};
+function toast(msg){
+  const t = document.createElement('div'); t.className='toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(()=>t.remove(), 2600);
+}
+
+// ---------- Saving recipes on the phone ----------
+const KEY = 'karens-cookbook-recipes';
+let recipes = [];
+try { recipes = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(e) { recipes = []; }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch(e) { toast('Could not save. The phone may be full.'); } }
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+const find = id => recipes.find(r => r.id === id);
+
+// ---------- Reading a recipe from a web address ----------
+// Websites block other pages from reading them directly, so we go through free
+// "reader" services, trying the next one if one is down.
+const PROXIES = [
+  u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+  u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+  u => 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u)
+];
+async function fetchText(url, ms=15000){
+  const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), ms);
+  try { const r = await fetch(url, {signal: ctl.signal}); if (!r.ok) throw new Error(r.status); return await r.text(); }
+  finally { clearTimeout(t); }
+}
+const decode = s => { const d = new DOMParser().parseFromString('<!doctype html><body>' + String(s ?? ''), 'text/html'); return (d.body.textContent || '').replace(/\s+/g,' ').trim(); };
+
+function findRecipeJson(node){
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) { for (const n of node) { const f = findRecipeJson(n); if (f) return f; } return null; }
+  const type = [].concat(node['@type'] || []).map(String);
+  if (type.some(t => t.toLowerCase() === 'recipe')) return node;
+  for (const k of ['@graph','mainEntity','itemListElement']) { const f = findRecipeJson(node[k]); if (f) return f; }
+  return null;
+}
+function flattenSteps(x){
+  if (!x) return [];
+  if (typeof x === 'string') return x.split(/\n+/).map(decode).filter(Boolean);
+  if (Array.isArray(x)) return x.flatMap(flattenSteps);
+  if (x.itemListElement) return flattenSteps(x.itemListElement);   // a section of steps
+  if (x.text) return [decode(x.text)];
+  if (x.name) return [decode(x.name)];
+  return [];
+}
+function niceTime(iso){
+  const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?/i.exec(iso || ''); if (!m) return '';
+  const h = (+m[1]||0)*24 + (+m[2]||0), min = +m[3]||0;
+  return [h ? h + (h===1?' hour':' hours') : '', min ? min + ' min' : ''].filter(Boolean).join(' ');
+}
+function pickImage(img){
+  if (!img) return '';
+  if (typeof img === 'string') return img;
+  if (Array.isArray(img)) return pickImage(img[0]);
+  return img.url || img.contentUrl || '';
+}
+function fromHtml(html, url){
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    let data; try { data = JSON.parse(s.textContent); } catch(e) { continue; }
+    const r = findRecipeJson(data);
+    if (r && r.recipeIngredient) {
+      const yieldRaw = [].concat(r.recipeYield || [])[0];
+      return {
+        title: decode(r.name) || 'My recipe',
+        image: pickImage(r.image),
+        serves: yieldRaw ? decode(yieldRaw) : '',
+        time: niceTime(r.totalTime || r.cookTime),
+        ingredients: [].concat(r.recipeIngredient).map(decode).filter(Boolean),
+        steps: flattenSteps(r.recipeInstructions),
+        url
+      };
+    }
+  }
+  // Backup plan: look for headings named "Ingredients" and "Instructions" on the page.
+  const lines = (doc.body ? doc.body.innerText || doc.body.textContent : '').split(/\n+/).map(s=>s.trim()).filter(Boolean);
+  const r = fromPlainText(lines.join('\n'));
+  if (r) { r.title = decode(doc.querySelector('meta[property="og:title"]')?.content || doc.title) || r.title; r.image = doc.querySelector('meta[property="og:image"]')?.content || ''; r.url = url; }
+  return r;
+}
+function fromPlainText(text){
+  const lines = text.split(/\n+/).map(s => s.replace(/^[\s*•\-–#]+/, '').trim()).filter(Boolean);
+  const iIng = lines.findIndex(l => /^ingredients?\b:?$/i.test(l));
+  const iSteps = lines.findIndex((l,i) => i > iIng && /^(instructions?|directions?|method|steps|preparation|how to make it)\b:?$/i.test(l));
+  if (iIng < 0 || iSteps < 0) return null;
+  const ingredients = lines.slice(iIng+1, iSteps).filter(l => l.length < 160);
+  const after = lines.slice(iSteps+1);
+  const end = after.findIndex(l => /^(notes?|nutrition|tips|video|reviews?|comments?)\b/i.test(l));
+  const steps = (end < 0 ? after : after.slice(0, end)).map(l => l.replace(/^(step\s*)?\d+[.):]\s*/i,'')).filter(l => l.length > 8).slice(0, 40);
+  if (!ingredients.length || !steps.length) return null;
+  return { title: 'My recipe', image:'', serves:'', time:'', ingredients, steps, url:'' };
+}
+async function readRecipe(url){
+  for (const p of PROXIES) {
+    try { const html = await fetchText(p(url)); const r = fromHtml(html, url); if (r && r.steps.length) return r; }
+    catch(e) { /* try the next reader */ }
+  }
+  try { // last try: a reader that turns the page into plain text
+    const txt = await fetchText('https://r.jina.ai/' + url, 25000);
+    const r = fromPlainText(txt);
+    if (r) { r.url = url; const t = /^Title:\s*(.+)$/m.exec(txt); if (t) r.title = t[1].trim(); return r; }
+  } catch(e) {}
+  return null;
+}
+
+// ---------- Screens ----------
+// Each screen has its own address (#add, #r-123 ...) so the iPhone swipe-back works too.
+const go = h => { location.hash = h; };
+function setHeader(title, backTo){
+  $('#title').textContent = title;
+  const b = $('#backBtn'); b.classList.toggle('hidden', !backTo);
+  b.onclick = () => go(backTo);
+}
+
+function homeScreen(){
+  setHeader("Karen's Cookbook", null);
+  const list = [...recipes].sort((a,b) => (b.added||0) - (a.added||0));
+  app.innerHTML = `
+    <button class="big" id="addBtn">${ICON.plus} Add a new recipe</button>
+    ${list.length ? `<h2>My recipes</h2><div class="cards">${list.map(r => `
+      <button class="card" data-id="${esc(r.id)}">
+        ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<div class="noimg">${ICON.pot}</div>`}
+        <div><b>${esc(r.title)}</b><span>${esc(r.time || (r.ingredients.length + ' ingredients'))}</span></div>
+      </button>`).join('')}</div>`
+    : `<div class="empty"><p><b>No recipes yet.</b></p><p>Tap the red button above to save your first one.</p></div>`}`;
+  $('#addBtn').onclick = () => go('add');
+  app.querySelectorAll('.card').forEach(c => c.onclick = () => go('r-' + c.dataset.id));
+}
+
+function addScreen(prefill=''){
+  setHeader('Add a recipe', 'home');
+  app.innerHTML = `
+    <ol class="howto">
+      <li>On the recipe website, copy the web address.</li>
+      <li>Come back here and tap <b>Paste</b>.</li>
+      <li>Tap <b>Get the recipe</b>.</li>
+    </ol>
+    <label for="url">Recipe web address</label>
+    <input type="url" id="url" placeholder="https://..." autocomplete="off" autocapitalize="off" value="${esc(prefill)}">
+    <button class="big light" id="pasteBtn">${ICON.paste} Paste</button>
+    <div id="status"></div>
+    <button class="big" id="getBtn">${ICON.check} Get the recipe</button>
+    <button class="big light" id="manualBtn">${ICON.pen} Type it in myself</button>`;
+  const urlIn = $('#url');
+  $('#pasteBtn').onclick = async () => {
+    try { const t = (await navigator.clipboard.readText()).trim(); if (t) { urlIn.value = t; toast('Pasted!'); } else toast('Nothing copied yet.'); }
+    catch(e) { urlIn.focus(); toast('Press and hold in the box, then tap Paste.'); }
+  };
+  $('#manualBtn').onclick = () => go('manual');
+  $('#getBtn').onclick = async () => {
+    let u = urlIn.value.trim();
+    const m = u.match(/https?:\/\/\S+/i); if (m) u = m[0];  // works even if extra words were copied
+    const st = $('#status');
+    if (!/^https?:\/\//i.test(u)) { st.className='status bad'; st.textContent = 'That doesn’t look like a web address yet. Copy it from the recipe page and tap Paste.'; return; }
+    const btn = $('#getBtn'); btn.disabled = true;
+    st.className = 'status wait'; st.innerHTML = '<span class="spinner"></span>Reading the recipe… this can take a few seconds.';
+    const r = await readRecipe(u);
+    btn.disabled = false;
+    if (!r) {
+      st.className = 'status bad';
+      st.textContent = 'Sorry, I couldn’t read that page. Some websites won’t let me. You can tap “Type it in myself” below, or try a different recipe.';
+      return;
+    }
+    r.id = String(Date.now()); r.added = Date.now(); r.have = [];
+    recipes.push(r); save();
+    toast('Recipe saved!');
+    go('r-' + r.id);
+  };
+  if (prefill) $('#getBtn').click();
+}
+
+function manualScreen(){
+  setHeader('Type a recipe', 'add');
+  app.innerHTML = `
+    <label for="mTitle">Recipe name</label>
+    <input type="text" id="mTitle" placeholder="Grandma's meatloaf">
+    <label for="mIng">What you need (one thing on each line)</label>
+    <textarea id="mIng" placeholder="2 cups flour&#10;1 egg"></textarea>
+    <label for="mSteps">What to do (one step on each line)</label>
+    <textarea id="mSteps" placeholder="Heat the oven to 350.&#10;Mix everything in a bowl."></textarea>
+    <div id="status"></div>
+    <button class="big" id="saveBtn">${ICON.check} Save recipe</button>`;
+  $('#saveBtn').onclick = () => {
+    const split = s => s.split(/\n+/).map(x => x.trim()).filter(Boolean);
+    const r = { id:String(Date.now()), added:Date.now(), title: $('#mTitle').value.trim() || 'My recipe', image:'', serves:'', time:'', url:'',
+      ingredients: split($('#mIng').value), steps: split($('#mSteps').value), have: [] };
+    if (!r.ingredients.length || !r.steps.length) { const st=$('#status'); st.className='status bad'; st.textContent='Please fill in what you need and what to do.'; return; }
+    recipes.push(r); save(); toast('Recipe saved!'); go('r-' + r.id);
+  };
+}
+
+function recipeScreen(r){
+  setHeader('Recipe', 'home');
+  app.innerHTML = `
+    ${r.image ? `<img class="hero" src="${esc(r.image)}" alt="" onerror="this.remove()">` : ''}
+    <h1>${esc(r.title)}</h1>
+    <p class="meta">${esc([r.serves && ('Makes ' + r.serves.replace(/^(serves|makes)\s*/i,'')), r.time].filter(Boolean).join('  ·  '))}</p>
+    <button class="big" id="cookBtn">${ICON.pot} Let’s cook!</button>
+    <button class="big light" id="listBtn">${ICON.cart} Shopping list</button>
+    <div class="box"><h2>What you need</h2><ul class="plain">${r.ingredients.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+    <h2>What to do</h2><ol class="plain">${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
+    ${/^https:\/\//i.test(r.url) ? `<p><a class="small-link" href="${esc(r.url)}" target="_blank" rel="noopener">See the original website</a></p>` : ''}
+    <button class="danger" id="delBtn">Remove this recipe</button>`;
+  $('#cookBtn').onclick = () => go('cook-' + r.id);
+  $('#listBtn').onclick = () => go('list-' + r.id);
+  $('#delBtn').onclick = () => confirmBox(`Remove “${r.title}” from your cookbook?`, 'Yes, remove it', () => {
+    recipes = recipes.filter(x => x.id !== r.id); save(); toast('Recipe removed.'); go('home');
+  });
+}
+
+function listScreen(r){
+  setHeader('Shopping list', 'r-' + r.id);
+  r.have = r.have || [];
+  app.innerHTML = `
+    <h2>${esc(r.title)}</h2>
+    <p class="hint">Tap things you already have or put in your cart.</p>
+    <div id="items">${r.ingredients.map((i,n) => `
+      <label class="check"><input type="checkbox" data-n="${n}" ${r.have.includes(n)?'checked':''}><span>${esc(i)}</span></label>`).join('')}</div>
+    <div style="height:18px"></div>
+    <button class="big light" id="shareBtn">${ICON.share} Send this list</button>
+    <button class="big light" id="clearBtn">Start the list over</button>`;
+  app.querySelectorAll('#items input').forEach(cb => cb.onchange = () => {
+    const n = +cb.dataset.n;
+    r.have = cb.checked ? [...new Set([...r.have, n])] : r.have.filter(x => x !== n);
+    save();
+  });
+  $('#shareBtn').onclick = async () => {
+    const need = r.ingredients.filter((_,n) => !r.have.includes(n));
+    const text = `Shopping list for ${r.title}:\n` + (need.length ? need : r.ingredients).map(i => '• ' + i).join('\n');
+    try { if (navigator.share) { await navigator.share({ title: 'Shopping list', text }); return; } } catch(e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text); toast('List copied. You can paste it in a text.'); } catch(e) { toast('Could not send the list.'); }
+  };
+  $('#clearBtn').onclick = () => { r.have = []; save(); listScreen(r); };
+}
+
+// ---------- Cooking, one step at a time ----------
+let wakeLock = null, timer = null;
+async function keepAwake(on){
+  try {
+    if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch(e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && location.hash.startsWith('#cook-')) keepAwake(true); });
+
+function findMinutes(text){
+  const m = /(\d+(?:\.\d+)?)\s*(?:(?:-|–|to)\s*\d+(?:\.\d+)?\s*)?(minutes?|mins?|hours?|hrs?)\b/i.exec(text);
+  if (!m) return 0;
+  const n = parseFloat(m[1]);
+  return /^h/i.test(m[2]) ? Math.round(n * 60) : Math.round(n);
+}
+function speak(text){
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 0.92; speechSynthesis.speak(u); }
+  catch(e) { toast('Reading out loud isn’t available.'); }
+}
+
+let audioCtx = null;
+function beep(){
+  try {
+    for (let i = 0; i < 6; i++) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      const t = audioCtx.currentTime + i * 0.5;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      o.start(t); o.stop(t + 0.4);
+    }
+  } catch(e) {}
+  if (navigator.vibrate) navigator.vibrate([400,200,400,200,400]);
+}
+function startTimer(minutes){
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch(e) {}
+  stopTimer();
+  const end = Date.now() + minutes * 60000;
+  const bar = document.createElement('div'); bar.className = 'timer'; bar.id = 'timerBar';
+  bar.innerHTML = `${ICON.clock.replace('<svg','<svg width="28" height="28"')}<b id="tLeft"></b><button id="tStop">Stop</button>`;
+  document.body.insertBefore(bar, $('main'));
+  $('#tStop').onclick = stopTimer;
+  const tick = () => {
+    const left = Math.max(0, end - Date.now());
+    const m = Math.floor(left / 60000), s = Math.floor(left % 60000 / 1000);
+    $('#tLeft').textContent = left ? `${m}:${String(s).padStart(2,'0')} left` : 'Timer done!';
+    if (!left) { clearInterval(timer.int); bar.classList.add('done'); $('#tStop').textContent = 'OK'; beep(); }
+  };
+  timer = { int: setInterval(tick, 500) }; tick();
+}
+function stopTimer(){ if (timer) clearInterval(timer.int); timer = null; $('#timerBar')?.remove(); }
+
+function cookScreen(r, step){
+  // step 0 = "get everything out", then 1..N are the recipe steps, N+1 = done
+  const N = r.steps.length;
+  step = Math.max(0, Math.min(step, N + 1));
+  setHeader('Let’s cook!', 'r-' + r.id);
+  keepAwake(step <= N);
+  const pct = Math.round(step / (N + 1) * 100);
+  let body;
+  if (step === 0) {
+    body = `<div class="stepno">Before you start</div>
+      <p class="steptext" style="font-size:24px;min-height:0">Get these out on the counter. Tap each one as you find it.</p>
+      <div>${r.ingredients.map(i => `<label class="check"><input type="checkbox"><span>${esc(i)}</span></label>`).join('')}</div>`;
+  } else if (step <= N) {
+    const text = r.steps[step - 1], mins = findMinutes(text);
+    body = `<div class="stepno">Step ${step} of ${N}</div>
+      <p class="steptext">${esc(text)}</p>
+      <div class="row">
+        <button class="big light" id="readBtn">${ICON.speak} Read it to me</button>
+      </div>
+      ${mins ? `<button class="big light" id="timerBtn">${ICON.clock} Start a ${mins} minute timer</button>` : ''}`;
+  } else {
+    body = `<div class="empty" style="color:var(--ink)"><h1 style="margin-bottom:14px">All done!</h1>
+      <p style="font-size:24px">Enjoy your ${esc(r.title)}.</p></div>`;
+  }
+  app.innerHTML = `<div class="progress"><i style="width:${pct}%"></i></div>${body}
+    <div class="cookbar">
+      ${step <= N ? `<button class="big green" id="nextBtn">${step === 0 ? 'I’m ready – start' : step === N ? 'I finished the last step' : 'Next step'}</button>` :
+        `<button class="big" id="homeBtn">Back to my recipes</button>`}
+      ${step > 0 && step <= N ? `<button class="big light" id="prevBtn">Go back a step</button>` : ''}
+    </div>`;
+  const to = n => { try { speechSynthesis.cancel(); } catch(e){} go(`cook-${r.id}-${n}`); };
+  $('#nextBtn') && ($('#nextBtn').onclick = () => to(step + 1));
+  $('#prevBtn') && ($('#prevBtn').onclick = () => to(step - 1));
+  $('#homeBtn') && ($('#homeBtn').onclick = () => { keepAwake(false); go('home'); });
+  $('#readBtn') && ($('#readBtn').onclick = () => speak(r.steps[step - 1]));
+  $('#timerBtn') && ($('#timerBtn').onclick = () => startTimer(findMinutes(r.steps[step - 1])));
+  window.scrollTo(0, 0);
+}
+
+// ---------- Small pop-up for "are you sure?" ----------
+function confirmBox(msg, yes, onYes){
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="modal"><div class="box"><p style="font-size:22px">${esc(msg)}</p>
+    <button class="big" id="mYes">${esc(yes)}</button><button class="big light" id="mNo">No, keep it</button></div></div>`;
+  $('#mYes').onclick = () => { root.innerHTML = ''; onYes(); };
+  $('#mNo').onclick = () => { root.innerHTML = ''; };
+}
+
+// ---------- Which screen to show ----------
+function route(){
+  $('#modalRoot').innerHTML = '';
+  const h = location.hash.slice(1) || 'home';
+  let m;
+  if (!h.startsWith('cook-')) keepAwake(false);
+  if (h === 'add') return addScreen();
+  if (h === 'manual') return manualScreen();
+  if ((m = /^r-(\d+)$/.exec(h)) && find(m[1])) return recipeScreen(find(m[1]));
+  if ((m = /^list-(\d+)$/.exec(h)) && find(m[1])) return listScreen(find(m[1]));
+  if ((m = /^cook-(\d+)(?:-(\d+))?$/.exec(h)) && find(m[1])) return cookScreen(find(m[1]), +(m[2] || 0));
+  return homeScreen();
+}
+window.addEventListener('hashchange', route);
+
+// A link like  .../?url=https://recipe-site.com/...  adds that recipe straight away
+// (this is what the iPhone "Share" shortcut uses).
+const shared = new URLSearchParams(location.search).get('url') || new URLSearchParams(location.search).get('text');
+if (shared) {
+  history.replaceState(null, '', location.pathname + '#add');
+  addScreen(shared);
+} else route();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
