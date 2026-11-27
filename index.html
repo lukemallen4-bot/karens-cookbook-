@@ -655,8 +655,8 @@ function cookScreen(r, step){
 
 // ---------- Signing in, so recipes follow Karen to any phone or tablet ----------
 // Fill these two in from Supabase (Project Settings -> API). Leave blank to hide signing in.
-const SUPABASE_URL = '';
-const SUPABASE_KEY = '';
+const SUPABASE_URL = 'https://aorbhsivgysqkiglstnn.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_rZE0CHwe_T2vPYZRdfisLg_xrffvr9q';
 
 let sb = null, session = null, syncing = false, again = false, syncTimer = null, syncState = '';
 let signEmail = '';
@@ -801,7 +801,7 @@ async function sync(){
 function startCloud(){
   if (!SUPABASE_URL || !SUPABASE_KEY) return;
   const sc = document.createElement('script');
-  sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
+  sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js';
   sc.onload = async () => {
     try {
       sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
