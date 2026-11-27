@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Karen's Cookbook</title>
+<title>My Cookbook</title>
 <meta name="theme-color" content="#d94b2b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -112,6 +112,9 @@ li.glabel{list-style:none;margin-left:-26px;font-weight:700;color:var(--red-dark
 .cardrow{display:flex;gap:10px;align-items:stretch}
 .cardrow .card{flex:1}
 .rm{flex:none;border:0;border-radius:18px;background:var(--red);color:#fff;font-weight:700;padding:0 16px;font-size:19px;cursor:pointer}
+select{width:100%;font-size:20px;padding:14px 16px;border:2px solid #cbbcb4;border-radius:14px;background:#fff;margin-bottom:14px;min-height:56px;color:inherit}
+.or{display:flex;align-items:center;gap:12px;margin:22px 0 14px;color:var(--soft)}
+.or::before,.or::after{content:"";flex:1;height:2px;background:var(--line)}
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -121,7 +124,7 @@ li.glabel{list-style:none;margin-left:-26px;font-weight:700;color:var(--red-dark
   <button class="back hidden" id="backBtn" aria-label="Go back">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>Back
   </button>
-  <h1 id="title">Karen's Cookbook</h1>
+  <h1 id="title">My Cookbook</h1>
 </div></header>
 <main class="wrap" id="app"></main>
 <div id="modalRoot"></div>
@@ -356,7 +359,13 @@ try { const f = JSON.parse(localStorage.getItem(FOLDERS_KEY) || 'null'); if (f) 
 const FOLDER_ICON = sv('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>');
 const allFolders = () => [...FOLDERS, ...customFolders.map(f => ({ id: f.id, name: f.name, icon: FOLDER_ICON, custom: true }))];
 const folderOf = id => allFolders().find(f => f.id === id);
-function storeFolders(){ try { localStorage.setItem(FOLDERS_KEY, JSON.stringify({ list: customFolders, updated: foldersUpdated })); } catch(e) {} }
+// The cookbook's name ("Karen's Cookbook", "Sam's Cookbook"), kept with the folder list
+let bookName = null;
+try { const f = JSON.parse(localStorage.getItem(FOLDERS_KEY) || 'null'); if (f && f.name) bookName = f.name; } catch(e) {}
+const namedBefore = !!bookName;
+const bookTitle = () => bookName || 'My Cookbook';
+function storeFolders(){ try { localStorage.setItem(FOLDERS_KEY, JSON.stringify({ list: customFolders, updated: foldersUpdated, name: bookName })); } catch(e) {} }
+if (!namedBefore && recipes.length) { bookName = "Karen's Cookbook"; foldersUpdated = Date.now(); storeFolders(); }   // Karen's phone, from before names existed
 function saveFolders(){ foldersUpdated = Date.now(); storeFolders(); setTimeout(() => syncSoon(), 0); }
 function cleanFolderName(name){
   const n = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
@@ -420,7 +429,7 @@ function homeScreen(){
   if (cat === 'none' && !recipes.some(r => !folderOf(r.cat))) cat = 'all';   // nothing left to sort
   listHash = cat === 'all' ? 'home' : 'cat-' + cat;
   const folder = folderOf(cat);
-  setHeader("Karen's Cookbook", null);
+  setHeader(bookTitle(), null); document.title = bookTitle();
   const all = [...recipes].sort((a,b) => (b.added||0) - (a.added||0));
   const unsorted = all.filter(r => !folderOf(r.cat)).length;
   const list = cat === 'all' ? all : cat === 'none' ? all.filter(r => !folderOf(r.cat)) : all.filter(r => r.cat === cat);
@@ -431,7 +440,11 @@ function homeScreen(){
     ...(unsorted && all.length > unsorted ? [{ id:'none', name:'Not sorted', icon: sv('<path d="M5 7h14M5 12h14M5 17h9"/>'), count: unsorted }] : [])];
   const heading = cat === 'all' ? 'All my recipes' : cat === 'none' ? 'Not sorted yet' : folder ? folder.name : 'My recipes';
   const emptyMsg = !all.length
-    ? `<div class="empty"><p><b>No recipes yet.</b></p><p>Tap the red button above to save your first one.</p></div>`
+    ? (!bookName ? `<form class="box" id="welcome" style="margin-top:8px"><h2>Welcome!</h2>
+         <label for="firstName">What\u2019s your first name?</label>
+         <input type="text" id="firstName" autocomplete="given-name" maxlength="20" placeholder="Sam">
+         <button class="big" type="submit" style="margin:0">${ICON.check} Make my cookbook</button></form>`
+       : `<div class="empty"><p><b>No recipes yet.</b></p><p>Tap the red button above to save one from a website or write your own.</p></div>`)
     : `<div class="empty"><p><b>Nothing in ${esc(heading)} yet.</b></p><p>To put a recipe here, open it and tap <b>Change folder</b>.</p></div>`;
   app.innerHTML = `
     ${removing
@@ -454,8 +467,15 @@ function homeScreen(){
       </div>`).join('')}</div>
       ${removing ? '' : '<p style="text-align:center"><button class="danger" id="rmMode">Remove recipes</button></p>'}`
     : emptyMsg}
-    ${removing ? '' : cloudBoxHtml()}`;
+    ${removing ? '' : cloudBoxHtml()}
+    ${removing || !bookName ? '' : '<p style="text-align:center;margin:0"><button class="danger" id="renameBook" style="color:var(--soft)">Change cookbook name</button></p>'}`;
   wireCloudBox();
+  $('#welcome') && ($('#welcome').onsubmit = e => {
+    e.preventDefault();
+    const n = $('#firstName').value.replace(/\s+/g, ' ').trim();
+    bookName = n ? `${n}\u2019s Cookbook` : 'My Cookbook'; saveFolders(); homeScreen();
+  });
+  $('#renameBook') && ($('#renameBook').onclick = () => askText('Name your cookbook', bookTitle(), 'Save name', n => { bookName = n; saveFolders(); homeScreen(); }, 40));
   $('#addBtn') && ($('#addBtn').onclick = () => go('add'));
   $('#doneBtn') && ($('#doneBtn').onclick = () => { removing = false; homeScreen(); });
   $('#rmMode') && ($('#rmMode').onclick = () => { removing = true; homeScreen(); window.scrollTo(0, 0); });
@@ -500,6 +520,23 @@ function folderPicker(r, after){
   $('#pickCancel').onclick = () => { root.innerHTML = ''; };
 }
 
+// Pop-up that asks for a short piece of text
+function askText(title, value, okLabel, onOk, maxLen){
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="modal"><form class="box" id="nameForm"><h2>${esc(title)}</h2>
+    <input type="text" id="fname" maxlength="${maxLen || 40}" autocomplete="off" value="${esc(value)}">
+    <div id="fstatus"></div>
+    <button class="big" type="submit">${ICON.check} ${esc(okLabel)}</button>
+    <button class="danger" type="button" id="fcancel" style="width:100%">Cancel</button></form></div>`;
+  const input = $('#fname'); setTimeout(() => input.focus(), 50);
+  $('#fcancel').onclick = () => { root.innerHTML = ''; };
+  $('#nameForm').onsubmit = e => {
+    e.preventDefault();
+    const v = input.value.replace(/\s+/g, ' ').trim();
+    if (!v) { const st = $('#fstatus'); st.className = 'status bad'; st.textContent = 'Please type a name.'; return; }
+    root.innerHTML = ''; onOk(v);
+  };
+}
 // Pop-up that asks for a folder name
 function askName(title, value, okLabel, onOk, exceptId){
   const root = $('#modalRoot');
@@ -528,7 +565,7 @@ async function squeeze(bytes, how){
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 async function packRecipe(r){
-  const json = new TextEncoder().encode(JSON.stringify({ t:r.title, img:r.image, sv:r.serves, tm:r.time, u:r.url, i:r.ingredients, s:r.steps, c:r.cat || '' }));
+  const json = new TextEncoder().encode(JSON.stringify({ t:r.title, img:/^https:/i.test(r.image || '') ? r.image : '', sv:r.serves, tm:r.time, u:r.url, i:r.ingredients, s:r.steps, c:r.cat || '' }));
   if (window.CompressionStream) { try { return 'z' + b64url(await squeeze(json, 'pack')); } catch(e) {} }
   return 'j' + b64url(json);
 }
@@ -591,6 +628,7 @@ function sharedCode(text){
 function addScreen(prefill=''){
   setHeader('Add a recipe', 'home');
   app.innerHTML = `
+    <h2>From a website</h2>
     <ol class="howto">
       <li>On the recipe website, copy the web address.</li>
       <li>Come back here and tap <b>Paste</b>.</li>
@@ -601,7 +639,10 @@ function addScreen(prefill=''){
     <button class="big light" id="pasteBtn">${ICON.paste} Paste</button>
     <div id="status"></div>
     <button class="big" id="getBtn">${ICON.check} Get the recipe</button>
-    <button class="big light" id="manualBtn">${ICON.pen} Type it in myself</button>`;
+    <div class="or"><span>or</span></div>
+    <h2>Your own recipe</h2>
+    <p class="hint">Family favorites, recipe cards, or something you made up.</p>
+    <button class="big light" id="manualBtn">${ICON.pen} Write my own recipe</button>`;
   const urlIn = $('#url');
   $('#pasteBtn').onclick = async () => {
     try { const t = (await navigator.clipboard.readText()).trim(); if (t) { urlIn.value = t; toast('Pasted!'); } else toast('Nothing copied yet.'); }
@@ -621,7 +662,7 @@ function addScreen(prefill=''){
     btn.disabled = false;
     if (!r) {
       st.className = 'status bad';
-      st.textContent = 'Sorry, I couldn’t read that page. Some websites won’t let me. You can tap “Type it in myself” below, or try a different recipe.';
+      st.textContent = 'Sorry, I couldn’t read that page. Some websites won’t let me. You can tap “Write my own recipe” below, or try a different recipe.';
       return;
     }
     r.id = String(Date.now()); r.added = Date.now(); r.have = []; r.v = 2;
@@ -633,26 +674,77 @@ function addScreen(prefill=''){
   if (prefill) $('#getBtn').click();
 }
 
+// Shrinks a photo so it fits easily on the phone and online (about 60-120 KB)
+function shrinkPhoto(file){
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const max = 900, k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.src = url;
+  });
+}
 function manualScreen(edit){
-  setHeader(edit ? 'Fix this recipe' : 'Type a recipe', edit ? 'r-' + edit.id : 'add');
+  setHeader(edit ? 'Change this recipe' : 'Write a recipe', edit ? 'r-' + edit.id : 'add');
+  let photo = edit ? edit.image : '';
+  const startCat = edit ? (edit.cat || '') : (listHash.startsWith('cat-') ? listHash.slice(4) : '');
   app.innerHTML = `
+    <div id="photoBox"></div>
+    <input type="file" id="photoIn" accept="image/*" class="hidden">
     <label for="mTitle">Recipe name</label>
-    <input type="text" id="mTitle" placeholder="Grandma's meatloaf">
-    ${edit ? '<p class="hint">Change anything that looks wrong. To make a heading like \u201cFor the crust:\u201d, end the line with a colon.</p>' : ''}
-    <label for="mIng">What you need (one thing on each line)</label>
-    <textarea id="mIng" placeholder="2 cups flour&#10;1 egg"></textarea>
-    <label for="mSteps">What to do (one step on each line)</label>
-    <textarea id="mSteps" placeholder="Heat the oven to 350.&#10;Mix everything in a bowl."></textarea>
+    <input type="text" id="mTitle" placeholder="Grandma's meatloaf" maxlength="120">
+    <div class="row">
+      <div><label for="mServes">Makes</label><input type="text" id="mServes" placeholder="4 servings" maxlength="40"></div>
+      <div><label for="mTime">Takes</label><input type="text" id="mTime" placeholder="1 hour" maxlength="40"></div>
+    </div>
+    <label for="mCat">Folder</label>
+    <select id="mCat">
+      <option value="">No folder (sort it later)</option>
+      ${allFolders().map(f => `<option value="${esc(f.id)}"${f.id === startCat ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}
+    </select>
+    <label for="mIng">What you need</label>
+    <p class="hint">One thing on each line, like <b>2 cups flour</b>. For a heading like <b>For the crust:</b>, end the line with a colon.</p>
+    <textarea id="mIng" placeholder="2 cups flour&#10;1 egg&#10;1 cup milk"></textarea>
+    <label for="mSteps">What to do</label>
+    <p class="hint">One step on each line. If a step says how long (like <b>bake 30 minutes</b>), you'll get a timer button for it.</p>
+    <textarea id="mSteps" placeholder="Heat the oven to 350.&#10;Mix everything in a bowl.&#10;Bake for 30 minutes."></textarea>
     <div id="status"></div>
     <button class="big" id="saveBtn">${ICON.check} Save recipe</button>`;
-  if (edit) { $('#mTitle').value = edit.title; $('#mIng').value = edit.ingredients.join('\n'); $('#mSteps').value = edit.steps.join('\n'); }
+  const showPhoto = () => {
+    $('#photoBox').innerHTML = photo
+      ? `<img class="hero" src="${esc(photo)}" alt=""><div class="row"><button class="big light" id="photoBtn">Change photo</button><button class="big light" id="photoDel">No photo</button></div>`
+      : `<button class="big light" id="photoBtn">${sv('<rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>')} Add a photo</button>`;
+    $('#photoBtn').onclick = () => $('#photoIn').click();
+    $('#photoDel') && ($('#photoDel').onclick = () => { photo = ''; showPhoto(); });
+  };
+  showPhoto();
+  $('#photoIn').onchange = async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try { photo = await shrinkPhoto(f); showPhoto(); } catch(err) { toast('Sorry, that photo couldn’t be used. Try another one.'); }
+  };
+  if (edit) {
+    $('#mTitle').value = edit.title; $('#mServes').value = edit.serves || ''; $('#mTime').value = edit.time || '';
+    $('#mIng').value = edit.ingredients.join('\n'); $('#mSteps').value = edit.steps.join('\n');
+  }
   $('#saveBtn').onclick = () => {
-    const split = s => s.split(/\n+/).map(x => x.trim()).filter(Boolean);
-    const r = { id:String(Date.now()), added:Date.now(), title: $('#mTitle').value.trim() || 'My recipe', image:'', serves:'', time:'', url:'',
-      ingredients: split($('#mIng').value), steps: split($('#mSteps').value), have: [] };
-    if (!r.ingredients.length || !r.steps.length) { const st=$('#status'); st.className='status bad'; st.textContent='Please fill in what you need and what to do.'; return; }
-    if (edit) { Object.assign(edit, { title: r.title, ingredients: r.ingredients, steps: r.steps, have: [] }); save(); toast('Changes saved!'); go('r-' + edit.id); return; }
-    r.v = 2; r.cat = guessFolder(r); recipes.push(r); save(); toast('Recipe saved!'); go('r-' + r.id);
+    const split = v => v.split(/\n+/).map(x => x.replace(/^[\s\-*•]+/, '').replace(/^\d+[.)]\s+/, '').trim()).filter(Boolean);
+    const st = $('#status');
+    const fields = { title: $('#mTitle').value.trim(), serves: $('#mServes').value.trim(), time: $('#mTime').value.trim(),
+      image: photo, cat: $('#mCat').value, ingredients: split($('#mIng').value), steps: split($('#mSteps').value) };
+    if (!fields.title) { st.className = 'status bad'; st.textContent = 'Please give your recipe a name.'; $('#mTitle').focus(); return; }
+    if (!fields.ingredients.length || !fields.steps.length) { st.className = 'status bad'; st.textContent = 'Please fill in what you need and what to do.'; return; }
+    if (edit) {
+      const sameList = edit.ingredients.join('\n') === fields.ingredients.join('\n');
+      Object.assign(edit, fields, sameList ? {} : { have: [] }); save(); toast('Changes saved!'); go('r-' + edit.id); return;
+    }
+    const r = Object.assign({ id: String(Date.now()), added: Date.now(), url: '', have: [], v: 2, potsChecked: 1, mine: true }, fields);
+    if (!r.cat) r.cat = guessFolder(r);
+    recipes.push(r); save(); toast('Recipe saved!'); go('r-' + r.id);
   };
 }
 
@@ -672,7 +764,7 @@ function recipeScreen(r){
     <div class="box"><h2>What you need</h2><ul class="plain">${r.ingredients.map(i => isGroup(i) ? `<li class="glabel">${esc(i.replace(/:$/,''))}</li>` : `<li>${ingHtml(i)}</li>`).join('')}</ul>
     <h2>What to do</h2><ol class="plain">${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
     ${/^https:\/\//i.test(r.url) ? `<p><a class="small-link" href="${esc(r.url)}" target="_blank" rel="noopener">See the original website</a></p>` : ''}
-    <div class="row"><button class="danger" id="editBtn">Fix this recipe</button><button class="danger" id="delBtn" style="text-align:right">Remove this recipe</button></div>`;
+    <div class="row"><button class="danger" id="editBtn">${r.mine ? 'Change this recipe' : 'Fix this recipe'}</button><button class="danger" id="delBtn" style="text-align:right">Remove this recipe</button></div>`;
   $('#editBtn').onclick = () => go('edit-' + r.id);
   $('#shareRecipeBtn').onclick = () => shareRecipe(r);
   $('#moveBtn').onclick = () => folderPicker(r, () => recipeScreen(r));
@@ -915,6 +1007,7 @@ async function sync(){
     const fr = rows.find(x => x.local_id === '__folders');
     if (fr && fr.updated_ms > foldersUpdated && Array.isArray(fr.data?.list)) {
       customFolders = fr.data.list.filter(f => f && f.id && f.name).map(f => ({ id: String(f.id), name: String(f.name).slice(0, 30) }));
+      if (fr.data.name) bookName = String(fr.data.name).slice(0, 40);
       foldersUpdated = fr.updated_ms; storeFolders(); changed = true;
     }
     rows = rows.filter(x => x.local_id !== '__folders');
@@ -941,7 +1034,7 @@ async function sync(){
       const x = remote.get(r.id);
       if (!x || x.updated_ms < (r.updated || 0)) up.push({ user_id: uid, local_id: r.id, data: r, deleted: false, updated_ms: r.updated || Date.now() });
     }
-    if (foldersUpdated && (!fr || fr.updated_ms < foldersUpdated)) up.push({ user_id: uid, local_id: '__folders', data: { list: customFolders }, deleted: false, updated_ms: foldersUpdated });
+    if (foldersUpdated && (!fr || fr.updated_ms < foldersUpdated)) up.push({ user_id: uid, local_id: '__folders', data: { list: customFolders, name: bookName }, deleted: false, updated_ms: foldersUpdated });
     for (const t of removedIds) {
       const x = remote.get(t.id);
       if (x && !x.deleted && x.updated_ms <= t.updated) up.push({ user_id: uid, local_id: t.id, data: {}, deleted: true, updated_ms: t.updated });
