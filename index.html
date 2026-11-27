@@ -97,6 +97,11 @@ li.glabel{list-style:none;margin-left:-26px;font-weight:700;color:var(--red-dark
 .folder span{flex:1;line-height:1.15}
 .folder em{display:block;font-style:normal;font-weight:400;font-size:15px;color:var(--soft);margin-top:2px}
 .folder.wide{grid-column:1/-1}
+.folder.add{border-style:dashed;color:var(--soft)}
+.foldertools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.foldertools b{font-size:26px;flex:1 1 100%}
+.foldertools button{border:2px solid var(--line);background:var(--card);border-radius:12px;padding:8px 14px;min-height:48px;font-weight:700;cursor:pointer}
+.modal .box{max-height:88vh;overflow:auto}
 .folder.on{background:var(--red);border-color:var(--red);color:#fff}
 .folder.on svg{color:#fff}.folder.on em{color:rgba(255,255,255,.9)}
 .folderline{display:flex;align-items:center;gap:10px;margin:-6px 0 18px;font-size:19px;flex-wrap:wrap}
@@ -344,7 +349,25 @@ const FOLDERS = [
   { id:'pots', name:'Crockpot & Instant Pot', icon: sv('<path d="M4 10h16v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path d="M5 10a7 4 0 0 1 14 0"/><circle cx="12" cy="15" r="1.6"/><path d="M2 12h2M20 12h2"/>'),
     words: /\b(crock[- ]?pots?|slow[- ]cook(er|ed)?|instant[- ]?pots?|insta[- ]?pots?|pressure[- ]cook(er|ed)?|multi[- ]?cooker)\b/ }
 ];
-const folderOf = id => FOLDERS.find(f => f.id === id);
+// Folders Karen makes herself: [{ id:'c-123', name:'Holidays' }]
+const FOLDERS_KEY = 'karens-cookbook-folders';
+let customFolders = [], foldersUpdated = 0;
+try { const f = JSON.parse(localStorage.getItem(FOLDERS_KEY) || 'null'); if (f) { customFolders = f.list || []; foldersUpdated = f.updated || 0; } } catch(e) {}
+const FOLDER_ICON = sv('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>');
+const allFolders = () => [...FOLDERS, ...customFolders.map(f => ({ id: f.id, name: f.name, icon: FOLDER_ICON, custom: true }))];
+const folderOf = id => allFolders().find(f => f.id === id);
+function storeFolders(){ try { localStorage.setItem(FOLDERS_KEY, JSON.stringify({ list: customFolders, updated: foldersUpdated })); } catch(e) {} }
+function saveFolders(){ foldersUpdated = Date.now(); storeFolders(); setTimeout(() => syncSoon(), 0); }
+function cleanFolderName(name){
+  const n = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  if (!n) return { error: 'Please type a name for the folder.' };
+  return { name: n };
+}
+function nameTaken(n, exceptId){ return allFolders().some(f => f.id !== exceptId && f.name.toLowerCase() === n.toLowerCase()); }
+function makeFolder(name){
+  const f = { id: 'c-' + Date.now(), name };
+  customFolders.push(f); saveFolders(); return f;
+}
 // Best guess from the website's own category first, then from the recipe name.
 // Drinks and desserts are checked first so "Chocolate Chicken Cake" lands in Dessert, not Dinner.
 function guessFolder(r, siteCategory){
@@ -403,7 +426,8 @@ function homeScreen(){
   const list = cat === 'all' ? all : cat === 'none' ? all.filter(r => !folderOf(r.cat)) : all.filter(r => r.cat === cat);
   if (!list.length) removing = false;
   const tiles = [{ id:'all', name:'All recipes', icon: ICON.pot, count: all.length },
-    ...FOLDERS.map(f => ({ id:f.id, name:f.name, icon:f.icon, count: all.filter(r => r.cat === f.id).length })),
+    ...allFolders().map(f => ({ id:f.id, name:f.name, icon:f.icon, count: all.filter(r => r.cat === f.id).length })),
+    { id:'new', name:'New folder', icon: ICON.plus, add: true },
     ...(unsorted && all.length > unsorted ? [{ id:'none', name:'Not sorted', icon: sv('<path d="M5 7h14M5 12h14M5 17h9"/>'), count: unsorted }] : [])];
   const heading = cat === 'all' ? 'All my recipes' : cat === 'none' ? 'Not sorted yet' : folder ? folder.name : 'My recipes';
   const emptyMsg = !all.length
@@ -415,10 +439,12 @@ function homeScreen(){
          <button class="big green" id="doneBtn">${ICON.check} Done removing</button>`
       : `<button class="big" id="addBtn">${ICON.plus} Add a new recipe</button>`}
     ${all.length && !removing ? `<nav class="folders" aria-label="Recipe folders">${tiles.map(t => `
-      <button class="folder${t.id === cat ? ' on' : ''}${t.id === 'pots' || t.id === 'none' ? ' wide' : ''}" data-cat="${t.id}" aria-pressed="${t.id === cat}">
-        ${t.icon}<span>${esc(t.name)}<em>${t.count} ${t.count === 1 ? 'recipe' : 'recipes'}</em></span>
+      <button class="folder${t.id === cat ? ' on' : ''}${t.id === 'pots' || t.id === 'none' ? ' wide' : ''}${t.add ? ' add' : ''}" data-cat="${esc(t.id)}" aria-pressed="${t.id === cat}">
+        ${t.icon}<span>${esc(t.name)}${t.add ? '' : `<em>${t.count} ${t.count === 1 ? 'recipe' : 'recipes'}</em>`}</span>
       </button>`).join('')}</nav>` : ''}
-    ${list.length ? `<h2 id="listTop">${esc(heading)}</h2><div class="cards">${list.map(r => `
+    ${folder && folder.custom && !removing ? `<div class="foldertools"><b>${esc(folder.name)}</b>
+      <button id="renameF">Rename</button><button id="deleteF">Delete folder</button></div>` : ''}
+    ${list.length ? `${folder && folder.custom && !removing ? '' : `<h2 id="listTop">${esc(heading)}</h2>`}<div class="cards">${list.map(r => `
       <div class="cardrow">
         <button class="card" data-id="${esc(r.id)}">
           ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<div class="noimg">${ICON.pot}</div>`}
@@ -433,7 +459,21 @@ function homeScreen(){
   $('#addBtn') && ($('#addBtn').onclick = () => go('add'));
   $('#doneBtn') && ($('#doneBtn').onclick = () => { removing = false; homeScreen(); });
   $('#rmMode') && ($('#rmMode').onclick = () => { removing = true; homeScreen(); window.scrollTo(0, 0); });
-  app.querySelectorAll('.folder').forEach(f => f.onclick = () => go(f.dataset.cat === 'all' ? 'home' : 'cat-' + f.dataset.cat));
+  app.querySelectorAll('.folder').forEach(f => f.onclick = () => {
+    if (f.dataset.cat === 'new') return askName('Name your new folder', '', 'Make folder', n => { const nf = makeFolder(n); toast('Folder made!'); go('cat-' + nf.id); });
+    go(f.dataset.cat === 'all' ? 'home' : 'cat-' + f.dataset.cat);
+  });
+  $('#renameF') && ($('#renameF').onclick = () => askName('Rename this folder', folder.name, 'Save name', n => {
+    const f = customFolders.find(x => x.id === folder.id); if (f) { f.name = n; saveFolders(); } homeScreen();
+  }, folder.id));
+  $('#deleteF') && ($('#deleteF').onclick = () => {
+    const inIt = recipes.filter(r => r.cat === folder.id).length;
+    confirmBox(`Delete the \u201c${folder.name}\u201d folder?` + (inIt ? ` Your ${inIt === 1 ? 'recipe stays' : inIt + ' recipes stay'} in your cookbook under \u201cNot sorted\u201d.` : ''), 'Yes, delete folder', () => {
+      customFolders = customFolders.filter(x => x.id !== folder.id); saveFolders();
+      recipes.forEach(r => { if (r.cat === folder.id) r.cat = ''; }); save();
+      toast('Folder deleted.'); go('home');
+    });
+  });
   app.querySelectorAll('.card').forEach(c => c.onclick = () => { if (!removing) go('r-' + c.dataset.id); });
   app.querySelectorAll('.rm').forEach(btn => btn.onclick = () => {
     const r = find(btn.dataset.id); if (!r) return;
@@ -447,13 +487,36 @@ function homeScreen(){
 function folderPicker(r, after){
   const root = $('#modalRoot');
   root.innerHTML = `<div class="modal"><div class="box"><h2>Which folder?</h2>
-    ${FOLDERS.map(f => `<button class="big ${r.cat === f.id ? 'green' : 'light'} pick" data-cat="${f.id}" style="justify-content:flex-start">${f.icon} ${esc(f.name)}${r.cat === f.id ? ' ✓' : ''}</button>`).join('')}
+    ${allFolders().map(f => `<button class="big ${r.cat === f.id ? 'green' : 'light'} pick" data-cat="${esc(f.id)}" style="justify-content:flex-start">${f.icon} ${esc(f.name)}${r.cat === f.id ? ' \u2713' : ''}</button>`).join('')}
+    <button class="big light" id="pickNew" style="justify-content:flex-start">${ICON.plus} Make a new folder</button>
     <button class="danger" id="pickCancel" style="width:100%">Cancel</button></div></div>`;
+  $('#pickNew').onclick = () => askName('Name your new folder', '', 'Make folder and move', n => {
+    const nf = makeFolder(n); r.cat = nf.id; save(); toast('Moved to ' + nf.name + '.'); after && after();
+  });
   root.querySelectorAll('.pick').forEach(b => b.onclick = () => {
     r.cat = b.dataset.cat; save(); root.innerHTML = '';
     toast('Moved to ' + folderOf(r.cat).name + '.'); after && after();
   });
   $('#pickCancel').onclick = () => { root.innerHTML = ''; };
+}
+
+// Pop-up that asks for a folder name
+function askName(title, value, okLabel, onOk, exceptId){
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="modal"><form class="box" id="nameForm"><h2>${esc(title)}</h2>
+    <input type="text" id="fname" maxlength="30" autocomplete="off" placeholder="For example: Holidays" value="${esc(value)}">
+    <div id="fstatus"></div>
+    <button class="big" type="submit">${ICON.check} ${esc(okLabel)}</button>
+    <button class="danger" type="button" id="fcancel" style="width:100%">Cancel</button></form></div>`;
+  const input = $('#fname'); setTimeout(() => input.focus(), 50);
+  $('#fcancel').onclick = () => { root.innerHTML = ''; };
+  $('#nameForm').onsubmit = e => {
+    e.preventDefault();
+    const res = cleanFolderName(input.value), st = $('#fstatus');
+    if (res.error) { st.className = 'status bad'; st.textContent = res.error; return; }
+    if (nameTaken(res.name, exceptId)) { st.className = 'status bad'; st.textContent = 'You already have a folder with that name.'; return; }
+    root.innerHTML = ''; onOk(res.name);
+  };
 }
 
 // ---------- Sharing a recipe as a cookbook link ----------
@@ -845,10 +908,17 @@ async function sync(){
   syncing = true;
   try {
     const uid = session.user.id;
-    const { data: rows, error } = await sb.from('recipes').select('local_id,data,deleted,updated_ms');
-    if (error) throw error;
-    const remote = new Map(rows.map(x => [x.local_id, x]));
     let changed = false;
+    let { data: rows, error } = await sb.from('recipes').select('local_id,data,deleted,updated_ms');
+    if (error) throw error;
+    // Karen's own folder list travels as one special row
+    const fr = rows.find(x => x.local_id === '__folders');
+    if (fr && fr.updated_ms > foldersUpdated && Array.isArray(fr.data?.list)) {
+      customFolders = fr.data.list.filter(f => f && f.id && f.name).map(f => ({ id: String(f.id), name: String(f.name).slice(0, 30) }));
+      foldersUpdated = fr.updated_ms; storeFolders(); changed = true;
+    }
+    rows = rows.filter(x => x.local_id !== '__folders');
+    const remote = new Map(rows.map(x => [x.local_id, x]));
     // 1. Bring down anything newer from other devices
     for (const row of rows) {
       const local = find(row.local_id);
@@ -871,6 +941,7 @@ async function sync(){
       const x = remote.get(r.id);
       if (!x || x.updated_ms < (r.updated || 0)) up.push({ user_id: uid, local_id: r.id, data: r, deleted: false, updated_ms: r.updated || Date.now() });
     }
+    if (foldersUpdated && (!fr || fr.updated_ms < foldersUpdated)) up.push({ user_id: uid, local_id: '__folders', data: { list: customFolders }, deleted: false, updated_ms: foldersUpdated });
     for (const t of removedIds) {
       const x = remote.get(t.id);
       if (x && !x.deleted && x.updated_ms <= t.updated) up.push({ user_id: uid, local_id: t.id, data: {}, deleted: true, updated_ms: t.updated });
